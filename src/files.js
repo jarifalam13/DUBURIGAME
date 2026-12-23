@@ -9,7 +9,7 @@ export async function bytes(src) {
     const t = atob(b), o = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) o[i] = t.charCodeAt(i); return o;
   }
   const r = await fetch(src); if (!r.ok) throw new Error(`${src}: ${r.status}`);
-  return new Uint8Array(await r.arrayBuffer());
+  return src.endsWith('.txt') ? bytes(await r.text()) : new Uint8Array(await r.arrayBuffer()); // .txt: a data: URL kept in a file, for hosts that serve no .gz
 }
 /** A decoded <img>, safe to draw from and to send to the graphics card. */
 export async function image(src, type = 'image/webp') {

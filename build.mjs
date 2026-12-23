@@ -1,5 +1,5 @@
 // Builds Life as Duburi 3.0 twice from the same source:
-//   dist/life-as-duburi-3.html   everything in one file (about 30 MB): open it in a browser, no internet needed
+//   dist/life-as-duburi-3.html   everything in one file (about 64 MB): open it in a browser, no internet needed
 //   docs/                        index.html, app.js and the pictures and sounds as files, for GitHub Pages
 //     node build.mjs [single|docs|artifact]      (artifact: like docs/, for a claude.ai page, in .artifact/)
 
@@ -37,10 +37,12 @@ if (!only || only === 'single') {
   const r = await build({ ...base, write: false, loader: { ...loader('dataurl'), '.gz': 'binary' } }), out = join(here, 'dist/life-as-duburi-3.html');
   mkdirSync(dirname(out), { recursive: true }); writeFileSync(out, page(`<script>${r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script')}</script>`)); console.log(`dist/life-as-duburi-3.html  ${mb(size(out))}`);
 }
-async function folder(name, extra, head) {
+async function folder(name, extra, head, plugins = []) {
   const out = join(here, name); rmSync(out, { recursive: true, force: true });
-  await build({ ...base, outdir: out, assetNames: 'assets/[name]', loader: { ...loader('file'), ...extra } });
+  await build({ ...base, outdir: out, assetNames: 'assets/[name]', loader: { ...loader('file'), ...extra }, plugins });
   writeFileSync(join(out, 'index.html'), page('<script src="app.js"></script>', head)); console.log(`${`${name}/`.padEnd(27)} ${mb(size(out))}`); return out;
 }
 if (!only || only === 'docs') writeFileSync(join(await folder('docs', {}), '.nojekyll'), '');
-if (only === 'artifact') await folder('.artifact', { '.gz': 'binary' }, '\n<meta name="claude:search" content="Life as Duburi 3.0, a 3D underwater robotics game. You fly the Duburi 4.5 or Dubomini 2.0 vehicle through a RoboSub course in an indoor swimming pool: gate, slalom, bin, torpedoes and octagon. One to four players in split screen with keyboards, gamepads or an autopilot, an opening scene at the pool side, and a leaderboard. Realistic water, dark blue menus. Also: AUV simulator, submarine robot game, BRACU Duburi game.">');
+// the large figures as files of their own, written as text
+const asText = { name: 'text', setup(b) { b.onLoad({ filter: /fig\d\.glb\.gz$/ }, ({ path }) => { const f = `assets/${path.split(/[\\/]/).pop().split('.')[0]}.txt`, to = join(b.initialOptions.outdir, f); mkdirSync(dirname(to), { recursive: true }); writeFileSync(to, 'data:application/gzip;base64,' + readFileSync(path).toString('base64')); return { contents: `export default ${JSON.stringify(f)}`, loader: 'js' }; }); } };
+if (only === 'artifact') await folder('.artifact', { '.gz': 'binary' }, '\n<meta name="claude:search" content="Life as Duburi 3.0, a 3D underwater robotics game. You fly the Duburi 4.5 or Dubomini 2.0 vehicle through a RoboSub course in an indoor swimming pool: gate, slalom, bin, torpedoes and octagon. One to four players in split screen with keyboards, gamepads or an autopilot, an opening scene at the pool side, and a leaderboard. Realistic water, dark blue menus. Also: AUV simulator, submarine robot game, BRACU Duburi game.">', [asText]);

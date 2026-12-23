@@ -11,7 +11,7 @@ for the drawing.
 
 ## Play
 
-* **Download:** get [`dist/life-as-duburi-3.html`](dist/life-as-duburi-3.html) (31 MB, one file) and
+* **Download:** get [`dist/life-as-duburi-3.html`](dist/life-as-duburi-3.html) (64 MB, one file) and
   open it in Chrome, Edge or Firefox. It needs no internet and no installation.
 * **On the web:** in the repository's **Settings > Pages**, choose *Deploy from a branch*, branch
   `main`, folder `/docs`. The game is then at `https://<user>.github.io/<repository>/`.
