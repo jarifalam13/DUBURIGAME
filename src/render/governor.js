@@ -40,7 +40,8 @@ export class Governor {
     const n = Math.max(1, Math.round(d / this.T)); this.missed = Math.max(0, n - this.every);
     // the time stamps tremble a little; the screen does not
     let step = Math.abs(d - n * this.T) < this.T * 0.3 ? n * this.T : d; this.debt += d - step;
-    const pay = clamp(this.debt * 0.04, -0.12, 0.12); this.debt -= pay; step += pay;
+    const most = 0.12 + Math.max(0, Math.abs(this.debt) - 6) * 0.1, pay = clamp(this.debt * 0.04, -most, most); // a debt that grows is a wrong idea of the screen's pace: the game must not run slower or faster for it
+    this.debt -= pay; step += pay;
     return Math.min(step, 100) / 1000;
   }
   // Slow pictures make long gaps between refreshes, never short ones: look at the short ones.
@@ -82,7 +83,7 @@ export class Governor {
 
   // ------------------------------------------------------------------ hold
   /** A finished measurement of the card's clock, in milliseconds. */
-  measured(ms) { if (ms > 0 && ms < 500) this.gpu = this.gpu === null ? ms : this.gpu + (ms - this.gpu) * 0.22; }
+  measured(ms) { if (this.gpu !== null && ms > this.gpu * 1.6 && !this.odd) { this.odd = true; return; } this.odd = false; if (ms > 0 && ms < 500) this.gpu = this.gpu === null ? ms : this.gpu + (ms - this.gpu) * 0.22; }
   /** After every picture. js: milliseconds of script in it. */
   hold(js = 0) {
     const I = this.interval, load = this.gpu === null ? null : this.gpu / I; this.js += (js - this.js) * 0.1;
@@ -109,11 +110,13 @@ export class Governor {
     if (this.slow > 2500 && this.miss > 2.2 && (this.every + 1) * this.T < 1000 / 28 && (small || (load !== null && !card))) { this.every++; this.rest(); this.sinceEvery = 0; }
     this.sinceEvery = (this.sinceEvery || 0) + I;
     if (this.every > this.base && this.calm > 8000 && this.sinceEvery > 20000 && this.js < (this.every - 1) * this.T * 0.7 && (load === null || (load * this.every) / (this.every - 1) < 0.85)) { this.every--; this.sinceEvery = 0; this.miss = this.slow = this.calm = 0; }
+    // the first measurement was far too high (something else kept the card busy): back to a picture for every refresh
+    else if (this.every > 1 && this.every === this.base && this.interval > 1000 / 58 && this.k > 0.97 && load !== null && this.calm > 8000 && this.sinceEvery > 12000 && (load * this.every) / (this.every - 1) < GOAL && this.js < (this.every - 1) * this.T * 0.7) { this.every--; this.base = this.every; this.sinceEvery = 0; this.miss = this.slow = this.calm = 0; }
     // small steps: down within a few pictures, up over a second or two
     const d = this.want - this.k; this.k = Math.abs(d) < 0.0006 ? this.want : this.k + clamp(d, -0.022 * this.k, 0.004 * this.k);
     return this.k;
   }
-  up() { const above = this.want >= this.cap - 0.002; if (above) this.cap = Math.min(1, this.cap * 1.05); this.probe = this.want; this.want = Math.min(this.cap, this.want * 1.05); this.since = this.sum = 0; this.calm = 0; }
+  up() { const above = this.want >= this.cap - 0.002, f = this.gpu !== null && this.gpu < this.interval * 0.38 ? 1.14 : 1.05; if (above) this.cap = Math.min(1, this.cap * f); this.probe = this.want; this.want = Math.min(this.cap, this.want * f); this.since = this.sum = 0; this.calm = 0; }
 }
 
 /** The graphics card's own stopwatch (EXT_disjoint_timer_query_webgl2; Chrome and Edge have it). */

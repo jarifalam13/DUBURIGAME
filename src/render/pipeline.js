@@ -132,9 +132,10 @@ float y(vec3 c) { return dot(c, vec3(.299, .587, .114)); }
 void main(){
   vec3 m = at(u); float a = y(at(u + px * vec2(-1., 1.))), b = y(at(u + px)), c = y(at(u - px)), d = y(at(u + px * vec2(1., -1.))), e = y(m), lo = min(e, min(min(a, b), min(c, d))), hi = max(e, max(max(a, b), max(c, d)));
   if (hi - lo > max(.045, hi * .14)) {
-    vec2 g = vec2(-((a + b) - (c + d)), (a + c) - (b + d)); g = clamp(g / (min(abs(g.x), abs(g.y)) + max((a + b + c + d) * .03125, .0078)), -8., 8.) * px;
+    vec2 g = vec2(-((a + b) - (c + d)), (b + d) - (a + c)); float clear = smoothstep(.22, .75, max(abs(g.x), abs(g.y)) / (hi - lo)); // along the edge; thin lines and dots have no direction
+    g = clamp(g / (min(abs(g.x), abs(g.y)) + max((a + b + c + d) * .03125, .0078)), -8., 8.) * px;
     vec3 n = .5 * (at(u - g * .1667) + at(u + g * .1667)), w = n * .5 + .25 * (at(u - g * .5) + at(u + g * .5)); float k = y(w);
-    m = mix(m, k < lo || k > hi ? n : w, amt);
+    m = mix(m, k < lo || k > hi ? n : w, amt * clear);
   }
   gl_FragColor = vec4(m, 1.);
 }`;
@@ -210,6 +211,7 @@ export function createPipeline(renderer, quality) {
 
   return {
     scale: 1, // share of the full drawing size in use: may change with every picture
+    aside: 0, // above 0: pictures are only measured, the screen keeps the last one
     get q() { return Q; },
     setQuality(q) { if (q !== quality) { quality = q; Q = QUALITY[q]; free(); } },
     targets, materials: mats,
@@ -264,6 +266,7 @@ export function createPipeline(renderer, quality) {
       const E = finalMat.uniforms, sw = rect.w * dpr, sh = rect.h * dpr, ratio = D.h / sh, edges = 1 - ramp(ratio, 1.2, 1.5);
       if (edges > 0) { const X = edgeMat.uniforms; X.t.value = D.texture; X.px.value.set(1 / D.w, 1 / D.h); X.amt.value = edges; draw(edgeMat, t.soft.use(w, h), D); D = t.soft; }
       E.t.value = D.texture; E.time.value = time % 10; E.size.value.set(D.w, D.h); E.screen.value.set(sw, sh); E.ratio.value = ratio; E.sharp.value = (0.045 + 0.115 * (1 - ramp(ratio, 0.55, 1))) * (1 - ramp(ratio, 1.05, 1.5)); E.sS.value = D.s; E.lS.value = D.l;
+      if (this.aside > 0) { draw(finalMat, (D === t.soft ? t.tone : t.soft).use(Math.min(sw, t.W), Math.min(sh, t.H)), D); renderer.setScissorTest(sc); renderer.autoClear = auto; return; }
       renderer.setRenderTarget(null); renderer.getSize(tmp2);
       const y = tmp2.y - rect.y - rect.h;
       renderer.setViewport(rect.x, y, rect.w, rect.h); renderer.setScissor(rect.x, y, rect.w, rect.h); renderer.setScissorTest(true);

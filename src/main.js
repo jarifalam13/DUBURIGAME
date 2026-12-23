@@ -142,8 +142,8 @@ class App {
     if (this.state === 'menu') return [() => draw(this.aimMenu(0), [full])];
     const out = [], o = this.opening;
     if (o) for (let i = 0; i < o.shots.length; i++) { const c = cam(40); out.push(() => draw(o.rehearse(i, c), [full])); }
-    const rects = this.views.map((v) => v.rect), g = this.game.course, at = (p, d, h) => [ned(p[0] + d, p[1] + d * 0.4, h), ned(p[0], p[1], p[2])];
-    const places = [at(g.gate.pos, -3, 0.9), at(g.octagon.pos, -3.4, 1.1), at(g.board.pos, -2.6, 0.9), [new THREE.Vector3(2, -1.6, 12), new THREE.Vector3(0, 0.6, 5)]];
+    const rects = this.views.map((v) => v.rect), g = this.game.course, at = (p, d, h, to) => [ned(p[0] + d, p[1] + d * 0.4, h), ned(p[0], p[1], to)]; // depths: of the camera, and of the point it looks at
+    const places = [at(g.gate.pos, -3, 0.9, 1.2), at(g.octagon.pos, -3.4, 1.1, 0.5), at(g.board.pos, -2.6, 0.9, 1.3), [new THREE.Vector3(2, -1.6, 12), new THREE.Vector3(0, 0.6, 5)]];
     for (const [p, l] of places) { const c = cam(54); c.position.copy(p); c.lookAt(l); out.push(() => draw(c, rects)); }
     return out;
   }
@@ -152,13 +152,15 @@ class App {
    * refresh of the screen if the card can do that as sharp as the screen; then it goes up to the finer
    * levels as long as that does not cost sharpness. Every shot of the opening gets the size it runs smoothly at.
    */
-  async calibrate(job = (this.job = {})) {
+  async calibrate(job = (this.job = {})) { this.pipe.aside++; try { await this.measure(job); } finally { this.pipe.aside--; } }
+  async measure(job) {
     const G = this.gov, view = () => drawing(this.quality, this.canvas.width, this.canvas.height), shots = this.opening?.shots.length || 0, gone = () => this.job !== job; this.sizes = null;
     if (!AUTO) return;
     const jobs = this.jobs(), at = (k) => (this.pipe.scale = k), level = (q) => { if (q !== this.quality) { this.quality = q; this.applyQuality(); } };
     if (this.auto) level(autoLevel(this.card));
     // far too slow (no graphics card at all): the smallest picture, and no measuring that takes a minute
-    at(1); if (this.firstPicture(jobs[0]) > 260) { if (this.auto) level('performance'); G.fit([400], 0.8, view().low); G.cut(G.min); return; }
+    at(1); if (this.firstPicture(jobs[0]) > 260 && this.firstPicture(jobs[0]) > 260 && this.firstPicture(jobs[0]) > 260) { // three times: one can be bad luck
+      if (this.auto) level('performance'); G.fit([400], 0.8, view().low); G.cut(G.min); return; }
     const all = async () => { at(1); const a = await this.time(jobs), b = gone() ? a : await this.time(jobs); return a.map((x, i) => Math.min(x ?? Infinity, b[i] ?? Infinity)).map((x) => (x < Infinity ? x : 5)); };
     let ms = await all(); if (gone()) return;
     const top = ms.map((x, i) => [x, i]).sort((a, b) => b[0] - a[0]).slice(0, 3).map((x) => x[1]), first = this.quality; let h = ms[top[0]];
@@ -524,18 +526,19 @@ class App {
     this.nav = { items, i: 0, owner, onBack };
     // only a real mouse movement moves the focus (Chrome sends synthetic events when
     // the overlay appears under a resting cursor)
-    items.forEach((b, i) => b.addEventListener('mousemove', (e) => { if ((e.movementX || e.movementY) && this.nav?.i !== i) this.navFocus(i); }));
+    items.forEach((b, i) => b.addEventListener('mousemove', (e) => { if ((e.movementX || e.movementY) && this.nav?.i !== i) this.navFocus(i, false); }));
     this.navFocus(0);
     this.input.padPresses(); // swallow the press that opened it
     return o;
   }
   closeOverlay() { if (this.ov) { this.ov.remove(); this.ov = null; } this.nav = null; this.ctrl = null; this.capture = null; }
-  navFocus(i) {
+  navFocus(i, show = true) {
     const n = this.nav;
     if (!n || !n.items.length) return;
     n.i = (i + n.items.length) % n.items.length;
     n.items.forEach((b, k) => b.classList.toggle('focus', k === n.i));
     n.items[n.i].focus({ preventScroll: true });
+    if (show) { if (n.i === 0 && this.ov) this.ov.scrollTop = 0; else n.items[n.i].scrollIntoView({ block: 'nearest' }); } // a long menu follows the choice
   }
   navTo(a) { const i = this.nav?.items.findIndex((x) => x.dataset.a === a); if (i >= 0) this.navFocus(i); }
   navMove(d) { if (this.nav) { this.navFocus(this.nav.i + d); this.sfx('uiMove'); } }
@@ -612,8 +615,8 @@ class App {
     this.openSettings(-1, () => { this.closeOverlay(); this.menu.show(back); });
   }
   openSettings(owner, back, focus = null) {
-    const o = this.overlay(settingsHTML({ choice: this.auto ? 'auto' : this.quality, now: this.graphicsNote(), fps: this.fpsOn, guide: this.guideOn, sound: !this.sound.muted, card: this.card }), { owner, onBack: back }), again = (a) => this.openSettings(owner, back, a);
-    o.classList.add('settings-ov');
+    const was = this.ov?.classList.contains('settings-ov') ? this.ov.scrollTop : 0, o = this.overlay(settingsHTML({ choice: this.auto ? 'auto' : this.quality, now: this.graphicsNote(), fps: this.fpsOn, guide: this.guideOn, sound: !this.sound.muted, card: this.card }), { owner, onBack: back }), again = (a) => this.openSettings(owner, back, a);
+    o.classList.add('settings-ov'); o.scrollTop = was;
     o.querySelectorAll('[data-q]').forEach((el) => (el.onclick = () => { this.chooseQuality(el.dataset.q).then(() => { if (this.ov?.classList.contains('settings-ov')) this.openSettings(owner, back, `q-${el.dataset.q}`); }); again(`q-${el.dataset.q}`); }));
     o.querySelector('[data-a=fps]').onclick = () => { this.showFps(!this.fpsOn); again('fps'); };
     o.querySelector('[data-a=guide]').onclick = () => { this.showGuide(!this.guideOn); again('guide'); };
@@ -776,7 +779,7 @@ class App {
   // ------------------------------------------------------------------ per frame
   frame(t) {
     const G = this.gov, now = t ?? performance.now(); // the screen's own time stamp: steadier than the clock
-    if (this.state === 'loading' || this.busy) { G.quiet = true; G.tick(now); G.last = 0; return; }
+    if (this.state === 'loading' || this.busy) { G.quiet = true; G.tick(now); G.last = 0; if (this.busy && this.nav) { this.navPoll(); this.input.endFrame(); } return; }
     if (this.state === 'menu' && !this.ready) { G.quiet = true; G.tick(now); G.last = 0; this.navPoll(); this.menu.poll(); this.input.endFrame(); return; }
     G.quiet = false; const dt = G.tick(now); if (!dt) return; // this refresh is left out: the pictures come evenly
     const t0 = performance.now();

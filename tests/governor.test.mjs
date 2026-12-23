@@ -70,3 +70,17 @@ test('many shots: each gets its own size', () => {
   const G = new Governor(), k = G.fit([4, 9, 14, 30, 12], 0.8, 0.5); assert.equal(k[0], 1); assert.equal(k[1], 1); assert.ok(k[2] < 1 && k[2] > 0.85); assert.ok(k[3] < 0.65); const I = G.interval; assert.ok(14 * 0.2 + 14 * 0.8 * k[2] ** 2 <= GOAL * I + 1e-6);
   G.cut(k[3]); assert.equal(G.k, k[3]); G.cut(k[0]); assert.equal(G.k, 1);
 });
+const p0 = { done: false };
+test('a first measurement that was far too high does not slow the whole match', () => {
+  for (const [hz, wrong] of [[60, 400], [60, 45], [144, 400], [144, 45]]) {
+    const p = play({ hz, cost: (s) => (s === 0 && !p0.done ? ((p0.done = true), wrong) : 5), seconds: 90 }); p0.done = false;
+    assert.ok(p.k > 0.97, `${hz}/${wrong}: size ${p.k}`); assert.ok(p.G.interval < 1000 / 58, `${hz}/${wrong}: every ${p.G.every}`);
+  }
+});
+test('the window moves to another screen: the game keeps its speed', () => {
+  for (const [from, to] of [[75, 60], [100, 60], [144, 60], [165, 60], [60, 144]]) for (const gpu of [null, 6]) {
+    const G = new Governor(); let t = 0, sum = 0; const go = (hz, n, count) => { for (let i = 0; i < n; i++) { t += 1000 / hz; const dt = G.tick(t); if (dt) { if (count) sum += dt * 1000; if (gpu) G.measured(gpu); G.hold(2); } } };
+    go(from, 200); G.quiet = false; G.fit([gpu ?? 6], 0.8, 0.5); go(from, 300); go(to, to * 4); const t0 = t; go(to, to * 30, true);
+    assert.ok(Math.abs(sum / (t - t0) - 1) < 0.02, `${from} -> ${to}: speed ${(sum / (t - t0)).toFixed(3)}`);
+  }
+});

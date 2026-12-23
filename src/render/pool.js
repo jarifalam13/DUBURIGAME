@@ -17,11 +17,13 @@ float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f
   return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + 1.), f.x), f.y); }
 const float TS = .125; // tile size
 struct Tile { vec3 col; float rough; vec2 slope; };
+// share of a point w wide, d away from the middle of a band, that the band (half wide on each side) covers
+float cover(float d, float half_, float w) { return clamp((min(d + w * .5, half_) - max(d - w * .5, -half_)) / max(w, 1e-5), 0., 1.); }
 Tile tile(vec3 w, vec3 n) {
   int face = abs(n.y) > .5 ? 0 : abs(n.x) > .5 ? 1 : 2; // floor, long wall, end wall
   vec2 p = face == 0 ? w.xz : face == 1 ? w.zy : w.xy;
   vec2 q = p / TS, id = floor(q), f = fract(q) - .5, e = .5 - abs(f), aa = fwidth(q);
-  float far = smoothstep(.25, .9, max(aa.x, aa.y));
+  float far = smoothstep(.25, .9, max(aa.x, aa.y)); vec2 pw = aa * TS;
   float k = max(max(aa.x, aa.y), .012);
   float grout = 1. - smoothstep(.016 - k * .5, .016 + k, min(e.x, e.y));
   grout = mix(grout, .075, far);
@@ -33,6 +35,14 @@ Tile tile(vec3 w, vec3 n) {
   if (face == 0) navy = max(step(lane, .13) * step(abs(c.y), 23.), step(lane, .52) * step(22.75, abs(c.y)) * step(abs(c.y), 23.));
   if (face == 2) navy = max(step(lane, .13) * step(c.y, -.45), step(lane, .52) * step(abs(c.y + .69), .13));
   if (face != 0) navy = max(navy, step(-.25, c.y) * step(c.y, 0.));
+  // far away a line is thinner than a point of the picture: how much of the point does it cover?
+  if (far > 0.) {
+    float s = abs(mod((face == 1 ? 99. : p.x) + 12.5, 2.5) - 1.25), band = 0.;
+    if (face == 0) band = max(cover(s, .125, pw.x) * cover(abs(p.y), 23., pw.y), cover(s, .5, pw.x) * cover(abs(abs(p.y) - 22.875), .125, pw.y));
+    if (face == 2) band = max(cover(s, .125, pw.x) * cover(p.y + 50.5, 50., pw.y), cover(s, .5, pw.x) * cover(abs(p.y + .6875), .125, pw.y));
+    if (face != 0) band = max(band, cover(abs(p.y + .125), .125, pw.y));
+    navy = mix(navy, band, far);
+  }
   vec3 white = vec3(.200, .292, .312) * (.93 + .12 * r) * mix(vec3(1.), vec3(.93, 1.0, 1.03), r2);
   vec3 blue = mix(vec3(.004, .022, .105), vec3(.008, .055, .20), r * r);
   Tile t;

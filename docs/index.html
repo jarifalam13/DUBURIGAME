@@ -96,7 +96,7 @@ kbd { font: 550 13px/1.4 var(--font); border: 1px solid var(--line); border-radi
 .menu-flash { position: fixed; bottom: 92px; left: 50%; translate: -50% 0; background: #fff; color: #0c1316; padding: 10px 20px; border-radius: 999px; font-weight: 550; z-index: 5; }
 
 .overlay { position: absolute; inset: 0; z-index: 20; overflow: auto; background: rgba(4, 14, 19, .72); backdrop-filter: blur(20px) saturate(1.2); padding: clamp(20px, 6vh, 70px) var(--g); }
-.overlay .panel { max-width: 1240px; }
+.overlay .panel { max-width: 1240px; } .overlay [data-nav] { scroll-margin: 12vh 0; }
 .overlay header { display: flex; align-items: baseline; gap: 10px 26px; flex-wrap: wrap; margin-bottom: 26px; }
 .overlay header h2 { font-size: clamp(34px, 4.7vw, 72px); }
 .overlay header .sub { color: var(--soft); }
