@@ -205,6 +205,11 @@ export class HUD {
     c.classList.add('out');
     setTimeout(() => c.remove(), 500);
   }
+  // the small guide in the corner (null: none)
+  setGuide(i, html) {
+    const P = this.panels[i]; if (!P) return; P.guide?.remove(); P.guide = null; if (!html) return;
+    P.guide = h('div', 'guide', html); P.el.appendChild(P.guide);
+  }
   highlightCard(i, fn) { const P = this.panels[i]; if (P && P.card) fn(P.card); }
 
   // place the leaderboard over a viewport rect (or hide it)

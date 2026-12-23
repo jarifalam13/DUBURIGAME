@@ -146,7 +146,7 @@ table.results td b { font-weight: 500; font-size: 26px; letter-spacing: -.03em; 
 /* ---------- HUD ---------- */
 .hud { position: absolute; inset: 0; text-shadow: 0 1px 3px rgba(4, 14, 19, .7), 0 0 14px rgba(4, 14, 19, .45); font-variant-numeric: tabular-nums; }
 .hud-clock { position: absolute; top: 16px; left: 50%; translate: -50% 0; z-index: 5; display: flex; align-items: center; gap: 18px; }
-.hud-clock.center { top: 50%; translate: -50% -50%; background: var(--glass); backdrop-filter: blur(12px); border-radius: 999px; padding: 4px 22px; }
+.hud-clock.center { top: 50%; translate: -50% -50%; background: rgba(4, 14, 19, .72); border-radius: 999px; padding: 4px 22px; }
 .hud-clock .clock { font-weight: 500; font-stretch: 108%; font-size: 34px; letter-spacing: -.03em; line-height: 1; } .hud-clock .low { color: var(--bad); }
 .hb { pointer-events: auto; background: none; border: 0; padding: 8px 4px; font-size: 14px; font-weight: 550; color: var(--soft); cursor: pointer; text-shadow: inherit; } .hb:hover { color: #fff; text-decoration: underline; text-underline-offset: .3em; }
 .hud-btns { display: flex; gap: 10px; }
@@ -179,7 +179,7 @@ table.results td b { font-weight: 500; font-size: 26px; letter-spacing: -.03em; 
 @keyframes rise { from { translate: 0 10px; opacity: 0; } }
 .pp-banner { top: 50%; left: 50%; translate: -50% -50%; text-align: center; display: flex; flex-direction: column; gap: 6px; }
 .pp-banner b { font-size: clamp(34px, 5vw, 76px); font-weight: 500; font-stretch: 108%; letter-spacing: -.045em; line-height: 1; } .pp-banner.bad b { color: var(--bad); } .pp-banner em { font-style: normal; font-size: 28px; font-weight: 500; } .pp-banner small { color: var(--soft); font-size: 15px; }
-.qcard { left: 50%; bottom: 158px; translate: -50% 0; width: min(760px, 78%); background: var(--glass); backdrop-filter: blur(14px); border-radius: 10px; padding: 14px 20px; transition: opacity .5s; pointer-events: none; text-shadow: none; } .qcard.out { opacity: 0; }
+.qcard { left: 50%; bottom: 158px; translate: -50% 0; width: min(760px, 78%); background: rgba(4, 14, 19, .74); border-radius: 10px; padding: 14px 20px; transition: opacity .5s; pointer-events: none; text-shadow: none; } .qcard.out { opacity: 0; }
 .qc-title { font-weight: 550; margin-bottom: 8px; } .qc-title small { color: var(--mut); font-weight: 400; font-size: 14px; }
 .qc-keys { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 14.5px; } .qc-keys kbd { margin-right: 5px; }
 .qcard .pad-svg { max-height: 40vh; }
@@ -224,6 +224,21 @@ table.board .gap td { border: 0; padding: 4px 0; color: var(--mut); }
 
 .fps { position: absolute; z-index: 40; left: 50%; bottom: 6px; transform: translateX(-50%); pointer-events: none; font: 600 13px/1 Archivo, system-ui, sans-serif; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .82); text-shadow: 0 1px 3px rgba(4, 14, 19, .9); } .fps[hidden] { display: none; }
 .gpu-note { margin-top: 18px; max-width: 62ch; font-size: 15px; line-height: 1.45; color: var(--soft); } .gpu-note b { color: #ffb547; font-weight: 600; }
+
+/* settings: the picture stays in view beside the list, sharp, so a change can be seen */
+.overlay.settings-ov { backdrop-filter: none; background: linear-gradient(90deg, rgba(4, 14, 19, .94), rgba(4, 14, 19, .88) 40%, rgba(4, 14, 19, .12) 74%); }
+.settings-ov .panel { max-width: 620px; } .settings-ov .note { max-width: 58ch; } .settings-ov .gfx-now { color: var(--soft); margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.level { position: relative; padding-right: 40px; } .level.on::after { content: ''; position: absolute; right: 14px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: var(--sig); }
+@media (max-width: 760px) { .overlay.settings-ov { background: rgba(4, 14, 19, .88); } }
+
+.pads { margin-top: 16px; font-size: 15px; color: var(--mut); } .pads.ok { color: var(--good); } .sheet .foot .pads { margin: 0; flex: none; max-width: 26em; }
+
+/* the small controls guide, right edge between the instruments and the map */
+.pp > .guide { right: 22px; top: calc(50% - 20px); translate: 0 -50%; display: grid; grid-template-columns: auto auto; gap: 2px 9px; font-size: 12.5px; line-height: 1.25; color: rgba(222, 234, 237, .82); pointer-events: none; }
+.guide > div { display: contents; } .guide kbd { justify-self: end; border: 0; background: rgba(4, 14, 19, .42); padding: 2px 7px; font-size: 12px; text-shadow: none; } .guide i { font-style: normal; } .guide span { align-self: center; }
+.guide .on kbd { background: #fff; color: #0c1316; } .guide .on i { color: #0c1316 !important; } .guide .on span { color: #fff; }
+.pp.small .guide { font-size: 11px; right: 14px; gap: 1px 7px; } .pp.small .guide kbd { font-size: 10.5px; padding: 1px 5px; } .pp.tiny .guide { display: none; }
+@media (max-height: 560px), (max-width: 700px) { .guide { display: none !important; } }
 </style>
 </head>
 <body>

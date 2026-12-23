@@ -5,7 +5,7 @@
 import { BOTS, BOT_ORDER, PLAYER_COLORS } from '../sim/bots.js';
 import { SCENARIOS, SCENARIO_ORDER, DEPTH_CHOICES } from '../sim/scenarios.js';
 import { botStats } from '../sim/stats.js';
-import { DEVICES, HELP } from './input.js';
+import { DEVICES, HELP, padName } from './input.js';
 import { POINTS, TASK_KEYS, TASK_LABEL } from '../sim/game.js';
 import { boardScreen } from './board.js';
 import { lastRun, ranking } from '../scores.js';
@@ -78,8 +78,9 @@ function cardNote(c) {
 }
 
 export class Menu {
-  constructor(root, { thumb, onStart, sound, input, card, onControls, onQuit }) {
+  constructor(root, { thumb, onStart, sound, input, card, onControls, onSettings, onQuit }) {
     this.card = card;
+    this.onSettings = onSettings;
     this.onQuit = onQuit;
     this.onControls = onControls;
     this.root = root;
@@ -113,12 +114,13 @@ export class Menu {
     s.innerHTML = `<span class="logo" role="img" aria-label="BRACU Duburi"></span>
       <h1>${GAME_NAME}</h1>
       <p class="lead">Take Duburi 4.5 and Dubomini 2.0 through a full RoboSub course in the pool. One to four players on one screen.</p>
-      <div class="title-btns"><button class="btn primary" data-a="play">Play</button><button class="btn" data-a="board">Leaderboard</button><button class="btn" data-a="controls">Controls</button><button class="btn" data-a="help">How to play</button><button class="btn" data-a="quit">Quit</button></div>${cardNote(this.card)}`;
+      <div class="title-btns"><button class="btn primary" data-a="play">Play</button><button class="btn" data-a="board">Leaderboard</button><button class="btn" data-a="settings">Settings</button><button class="btn" data-a="controls">Controls</button><button class="btn" data-a="help">How to play</button><button class="btn" data-a="quit">Quit</button></div><p class="pads"></p>${cardNote(this.card)}`;
     s.querySelector('[data-a=quit]').onclick = () => { this.sfx('uiBack'); this.onQuit?.(); };
     s.querySelector('[data-a=board]').onclick = () => this.go('board');
     s.querySelector('[data-a=play]').onclick = () => this.go('setup');
     s.querySelector('[data-a=help]').onclick = () => { this.sound.ensure(); this.show('help'); };
     s.querySelector('[data-a=controls]').onclick = () => this.controls();
+    s.querySelector('[data-a=settings]').onclick = () => { this.sfx('uiSelect'); this.onSettings?.(); };
     this.el.appendChild(s);
   }
 
@@ -147,15 +149,16 @@ export class Menu {
 
   setupScreen() {
     const s = h('div', 'sheet setup');
-    s.innerHTML = `<header><h2>Lobby</h2><button class="btn" data-a="board">Leaderboard</button><button class="btn" data-a="controls">Controls</button><button class="btn" data-a="back">Back</button></header>
+    s.innerHTML = `<header><h2>Lobby</h2><button class="btn" data-a="board">Leaderboard</button><button class="btn" data-a="settings">Settings</button><button class="btn" data-a="controls">Controls</button><button class="btn" data-a="back">Back</button></header>
       ${lastLine()}<div class="slots"></div>
       <h3>Light</h3><div class="scen"></div>
       <h3>Match</h3><div class="opts"></div>
-      <div class="foot"><p class="note">Join with <span class="pad-btn">✕ / A</span> on a controller, <span class="pad-btn">Space</span> for the left keyboard or <span class="pad-btn">Enter</span> for the right. Left and right change the vehicle, up and down the colour. <span class="pad-btn">△ / Y</span> adds a CPU.</p><button class="btn primary" data-a="start">Start match</button></div>`;
+      <div class="foot"><p class="pads"></p><p class="note">Join with any button on a controller, <span class="pad-btn">Space</span> for the left keyboard or <span class="pad-btn">Enter</span> for the right. Left and right change the vehicle, up and down the colour. <span class="pad-btn">Options / Menu</span> starts, <span class="pad-btn">○ / B</span> leaves, <span class="pad-btn">△ / Y</span> adds a CPU.</p><button class="btn primary" data-a="start">Start match</button></div>`;
     s.querySelector('[data-a=back]').onclick = () => this.show('title');
     s.querySelector('[data-a=start]').onclick = () => this.start();
     s.querySelector('[data-a=board]').onclick = () => this.go('board');
     s.querySelector('[data-a=controls]').onclick = () => this.controls();
+    s.querySelector('[data-a=settings]').onclick = () => { this.sfx('uiSelect'); this.onSettings?.(); };
     this.el.appendChild(s);
     this.slotBox = s.querySelector('.slots');
     this.drawSlots();
@@ -204,6 +207,8 @@ export class Menu {
     const S = this.setup.slots;
     const have = S.findIndex((s) => s.type === type);
     if (have >= 0) return have;
+    // a controller takes the first place from a keyboard that is only there because somebody has to be
+    if (type.startsWith('pad') && !this.keysUsed && S.filter((s) => s.type !== 'off').length === 1 && S[0].type.startsWith('kb')) { this.assign(0, type); return 0; }
     const free = S.findIndex((s) => s.type === 'off');
     if (free < 0) return -1;
     this.assign(free, type);
@@ -229,7 +234,7 @@ export class Menu {
     if (this.screen === 'title' && tag !== 'BUTTON' && (e.code === 'Enter' || e.code === 'Space')) { e.preventDefault(); this.go('setup'); return; }
     if (this.screen === 'board') { if (e.code === 'Escape' || e.code === 'Backspace') { e.preventDefault(); this.show(this.from || 'title'); } return; }
     if (this.screen !== 'setup') return;
-    const S = this.setup.slots;
+    const S = this.setup.slots; this.keysUsed = true;
     const slotOf = (t) => S.findIndex((s) => s.type === t);
     if (e.code === 'Space') { e.preventDefault(); this.join('kbA'); return; }
     if ((e.code === 'Enter' || e.code === 'NumpadEnter') && tag !== 'BUTTON') {
@@ -247,17 +252,18 @@ export class Menu {
   // called every frame by the app while a menu screen is up
   poll() {
     if (!this.visible || !this.input) return;
+    this.padLine();
     for (const { pad, button } of this.input.padPresses()) {
       const dev = `pad${pad}`;
-      if (this.screen === 'title') { if (button === 0 || button === 9) this.go('setup'); else if (button === 3) { this.go('board'); return; } else if (button === 8) { this.controls(dev); return; } continue; }
+      if (this.screen === 'title') { if (![2, 3, 8, 12, 13, 14, 15].includes(button)) { this.go('setup'); this.join(dev); } else if (button === 3) { this.go('board'); return; } else if (button === 8) { this.controls(dev); return; } else if (button === 2) { this.sfx('uiSelect'); this.onSettings?.(); return; } continue; }
       if (this.screen === 'board') { if (button === 0 || button === 1) this.show(this.from || 'title'); else if (button === 14 || button === 15) this.boardUI?.toggle(); continue; }
       if (this.screen === 'help') { if (button === 1 || button === 0) this.show('title'); continue; }
       if (this.screen !== 'setup') continue;
       const i = this.setup.slots.findIndex((s) => s.type === dev);
-      if (button === 0) { if (i < 0) this.join(dev); continue; }
       if (button === 8) { this.controls(dev); return; }
-      if (button === 9) { if (i >= 0) this.start(); continue; }
-      if (i < 0) { if (button === 1) this.show('title'); continue; }
+      if (i < 0) { if (button < 12 || button > 15) this.join(dev); continue; } // any button joins
+      if (button === 0) { if (this.setup.slots.filter((s) => s.type !== 'off').length === 1) { this.start(); return; } continue; } // alone: go
+      if (button === 9) { this.start(); continue; }
       if (button === 1) this.assign(i, 'off');
       else if (button === 14) this.cycleBot(i, -1);
       else if (button === 15) this.cycleBot(i, 1);
@@ -265,6 +271,14 @@ export class Menu {
       else if (button === 13) this.cycleColor(i, 1);
       else if (button === 3) { const free = this.setup.slots.findIndex((s) => s.type === 'off'); if (free >= 0) this.assign(free, 'cpu'); } // △ / Y adds a CPU
     }
+  }
+
+  // which controllers this browser sees
+  padLine() {
+    const el = this.el.querySelector('.pads'); if (!el || (this.padAt && performance.now() - this.padAt < 250 && el.textContent)) return; this.padAt = performance.now();
+    const P = this.input.pads(), mine = (p) => this.setup.slots.findIndex((s) => s.type === `pad${p.index}`), t = this.input.blocked ? null : P.length ? P.map((p) => `${padName(p)}: ${mine(p) >= 0 && this.screen === 'setup' ? `Player ${mine(p) + 1}` : 'press any button to play with it'}`).join('. ') : 'No controller seen yet. Connect it, click on this page once and press a button on it.';
+    if (t !== null) { if (el.textContent !== t) el.textContent = t; } else if (!el.firstElementChild) el.innerHTML = 'Controllers do not reach this page here. Open the game in its own tab: <a href="https://jarifalam13.github.io/DUBURIGAME/" target="_blank" rel="noopener">jarifalam13.github.io/DUBURIGAME</a>';
+    el.classList.toggle('ok', P.length > 0);
   }
 
   drawScen(box) {

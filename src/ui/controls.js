@@ -137,3 +137,24 @@ export function quickCardHTML(device, pad) {
     <span><kbd>${k('roll-')} ${k('roll+')}</kbd> roll</span><span><kbd>${k('pitch+')} ${k('pitch-')}</kbd> pitch</span><span><kbd>${a('marker')}</kbd> marker</span><span><kbd>${a('torpedo')}</kbd> torpedo</span>
     <span><kbd>${a('grip')}</kbd> gripper</span><span><kbd>${a('camera')}</kbd> camera</span><span><kbd>${a('skip')}</kbd> skip task</span><span><kbd>${a('pause')}</kbd> menu</span></div>`;
 }
+
+// the small guide that can stay in the corner of a player's view: button, what it does
+export function guideHTML(device, pad) {
+  const row = (b, k, t) => `<div${b.length ? ` data-b="${b.join(' ')}"` : ''}><kbd>${k}</kbd><span>${esc(t)}</span></div>`;
+  if (!device.startsWith('pad')) {
+    const b = getBindings(device), x = (a, c) => `${esc(keyName(b.axes[a]))} ${esc(keyName(b.axes[c]))}`;
+    return [[x('surge+', 'surge-'), 'forward, back'], [x('yaw-', 'yaw+'), 'turn'], [x('sway-', 'sway+'), 'sideways'], [x('heave+', 'heave-'), 'up, down'], [x('roll-', 'roll+'), 'roll'], [x('pitch+', 'pitch-'), 'pitch'], ...ACTIONS.filter((a) => a.id !== 'restart').map((a) => [esc(keyName(b.actions[a.id])), SHORT[a.id]])].map(([k, t]) => row([], k, t)).join('');
+  }
+  const b = getBindings(device), st = padStyle(pad), col = st === 'ps' ? PS_COLOR : XB_COLOR, name = (i) => `<i${col[i] ? ` style="color:${col[i]}"` : ''}>${esc(buttonName(i, st).replace('D-pad ', ''))}</i>`, B = b.buttons;
+  const plain = { surge: 'forward, back', sway: 'sideways', heave: 'up, down', yaw: 'turn' }, map = STICK_PRESETS[b.sticks].map, stick = (l) => Object.entries(map).filter(([, [i]]) => (i < 2) === l).sort((p, q) => q[1][0] % 2 - p[1][0] % 2).map(([a]) => plain[a]).join(' · ');
+  const out = [row(['s0'], 'L stick', stick(true)), row(['s1'], 'R stick', stick(false))];
+  if (b.triggersHeave) out.push(row([6, 7], `${name(6)} ${name(7)}`, 'down, up'));
+  out.push(row([B.rollLeft, B.rollRight], `${name(B.rollLeft)} ${name(B.rollRight)}`, 'roll'), row([B.pitchUp, B.pitchDown], `${name(B.pitchUp)} ${name(B.pitchDown)}`, 'pitch'));
+  for (const a of ACTIONS) if (B[a.id] >= 0 && a.id !== 'restart') out.push(row([B[a.id]], name(B[a.id]), SHORT[a.id]));
+  return out.join('');
+}
+/** Light up what is being used on the guide. */
+export function highlightGuide(el, pad) {
+  if (!pad) return; const a = pad.axes;
+  for (const r of el.children) { const on = r.dataset.b?.split(' ').some((i) => (i === 's0' ? Math.hypot(a[0], a[1]) > 0.25 : i === 's1' ? Math.hypot(a[2], a[3]) > 0.25 : pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > 0.4))); if (!!on !== r.classList.contains('on')) r.classList.toggle('on', !!on); }
+}

@@ -165,7 +165,7 @@ export function loadPeople(maxSize = 0) {
 }
 
 // below the surface: caustics and the loss of light with depth, like everything else in the pool
-const UNDER = `if (vDW.y < 0.) { reflectedLight.directDiffuse += material.diffuseColor * vec3(.8, 1., 1.) * caustic(vDW, 0.) * max(dot(nW, SUN), 0.) * uK; vec3 loss = exp(vDW.y * uDepthLoss); reflectedLight.directDiffuse *= loss; reflectedLight.indirectDiffuse *= loss * .8; reflectedLight.indirectSpecular *= .35; }`;
+const UNDER = `vec2 gcx = dFdx(cauPlane(vDW)), gcy = dFdy(cauPlane(vDW)); if (vDW.y < 0.) { reflectedLight.directDiffuse += material.diffuseColor * vec3(.8, 1., 1.) * caustic(vDW, gcx, gcy, 0.) * max(dot(nW, SUN), 0.) * uK; vec3 loss = exp(vDW.y * uDepthLoss); reflectedLight.directDiffuse *= loss; reflectedLight.indirectDiffuse *= loss * .8; reflectedLight.indirectSpecular *= .35; }`;
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _t = new THREE.Vector3(), _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _w = new THREE.Quaternion(), _ax = new THREE.Vector3();
 // turn a bone in world space

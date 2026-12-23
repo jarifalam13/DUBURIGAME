@@ -146,7 +146,7 @@ export function createHall(look, logoTexture, score = {}) {
   for (const x of [-16.6, 16.4]) { box(M.steel, 2.1, 2.5, 0.08, x, DECK + 1.25, Z - 0.03); for (const a of [-0.5, 0.5]) box(M.blue, 0.96, 2.36, 0.06, x + a, DECK + 1.2, Z - 0.08); for (const a of [-0.08, 0.08]) tube(M.steel, [x + a, 1.1, Z - 0.16], [x + a, 1.7, Z - 0.16], 0.014); }
   for (let i = 0; i < 4; i++) { const x = -10.5 + i * 6.4; for (let k = 0; k < 4; k++) box(M.wood, 2.6, 0.035, 0.085, x, DECK + 0.45, Z - 0.62 + k * 0.1); for (const a of [-1.1, 1.1]) { box(M.steel, 0.05, 0.43, 0.38, x + a, DECK + 0.215, Z - 0.47); } }
 
-  for (const [m, list] of geos) { const o = new THREE.Mesh(mergeGeometries(list, false), m); list.forEach((g) => g.dispose()); o.receiveShadow = !m.isMeshBasicMaterial; o.castShadow = m === M.steel || m === M.blue || m === M.black || m === M.yellow || m === M.red; root.add(o); }
+  for (const [m, list] of geos) { const o = new THREE.Mesh(mergeGeometries(list, false), m); list.forEach((g) => g.dispose()); o.receiveShadow = !m.isMeshBasicMaterial; o.castShadow = m === M.steel || m === M.blue || m === M.black || m === M.yellow || m === M.red; if (m === M.deck || m === M.wall || m === M.roof || m === M.glass) o.renderOrder = 1; root.add(o); } // the large ones last
   { const c = document.createElement('canvas'); c.width = 1024; c.height = 352; const g = c.getContext('2d'); g.fillStyle = '#05080a'; g.fillRect(0, 0, 1024, 352); g.textAlign = 'center'; g.font = '700 84px Archivo, Arial'; g.fillStyle = '#39c0ff'; g.fillText('LIFE AS DUBURI', 512, 104);
     // the match clock, and what the leaderboard says: last run and best run
     const n = (r) => Math.round(r.points).toLocaleString('en-US'), T = `${String(score.minutes || 15).padStart(2, '0')}:00`;

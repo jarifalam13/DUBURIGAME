@@ -11,10 +11,11 @@ import { crate, chair, bucket, coil, towel, clipboard, camera, place } from './p
 const DECK = 0.3, PI = Math.PI;
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
 
-export function createPoolside(scene, L, bx, kit) {
+// light: people with fewer triangles, for graphics built into a processor
+export function createPoolside(scene, L, bx, kit, light = false) {
   const g = new THREE.Group(); g.name = 'people'; scene.add(g);
   const all = [], team = [], walkers = [];
-  const put = (id, o) => { const p = new Person(L, id, o); g.add(p.g); all.push(p); return p; };
+  const put = (id, o) => { const p = new Person(L, id, light ? { ...o, far: true } : o); g.add(p.g); all.push(p); return p; };
   // the team, a loose line behind the start wall
   const line = [['p3', -2.25, 26.8, 'idleA'], ['p6', -1.35, 26.75, 'nod'], ['p4', 1.55, 26.55, 'talk'], ['p5', 2.35, 26.75, 'idleB'], ['p7', 3.1, 26.95, 'lookF'], ['p1', 3.95, 26.6, 'photo'], ['p2', -3.15, 26.7, 'look'], ['p5', -4.1, 26.9, 'breathe']];
   line.forEach(([id, x, z, clip], i) => { const p = put(id, { at: [bx + x, DECK, z], yaw: PI - x * 0.09 + (i % 3 - 1) * 0.06, clip, size: 0.97 + (i % 4) * 0.02 }); p.lookK = clip === 'talk' ? 0.4 : 0.9; p.base = clip; team.push(p); });

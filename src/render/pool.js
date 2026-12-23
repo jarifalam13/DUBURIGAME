@@ -80,12 +80,14 @@ export function createPool(scene, look, { arena, logoTexture }) {
 
   // shell
   const tile = tileMaterial(D);
-  add(new THREE.PlaneGeometry(W, L).rotateX(-PI / 2), tile, 0, -D, 0, false);
+  // drawn after everything that stands in front of them, so that no hidden tile is worked out
+  const shell = (...a) => (add(...a, false).renderOrder = 1);
+  shell(new THREE.PlaneGeometry(W, L).rotateX(-PI / 2), tile, 0, -D, 0);
   const wallH = D + FREE, wy = (FREE - D) / 2;
-  add(new THREE.PlaneGeometry(L, wallH).rotateY(PI / 2), tile, -W / 2, wy, 0, false);
-  add(new THREE.PlaneGeometry(L, wallH).rotateY(-PI / 2), tile, W / 2, wy, 0, false);
-  add(new THREE.PlaneGeometry(W, wallH), tile, 0, wy, -L / 2, false);
-  add(new THREE.PlaneGeometry(W, wallH).rotateY(PI), tile, 0, wy, L / 2, false);
+  shell(new THREE.PlaneGeometry(L, wallH).rotateY(PI / 2), tile, -W / 2, wy, 0);
+  shell(new THREE.PlaneGeometry(L, wallH).rotateY(-PI / 2), tile, W / 2, wy, 0);
+  shell(new THREE.PlaneGeometry(W, wallH), tile, 0, wy, -L / 2);
+  shell(new THREE.PlaneGeometry(W, wallH).rotateY(PI), tile, 0, wy, L / 2);
 
   const st = steel(), white = gloss(0xdfe5e4), dark = gloss(0x0a0c0e, { clearcoat: 0.2 });
 
@@ -169,21 +171,22 @@ export function createPool(scene, look, { arena, logoTexture }) {
   return { root, lights, sun, lamps, dispose() { scene.remove(root); scene.remove(lights); root.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); } };
 }
 
-// sun shadow over the whole pool, one map per frame for every view
+// Sun shadow over the whole pool, one map per frame for every view. The map is turned along
+// the pool and fits the places where a shadow can fall, so none of its points are wasted.
 export function setupSunShadow(renderer, sun, size, arena) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
-  const max = renderer.capabilities.maxTextureSize, s = Math.min(size, max);
   sun.castShadow = true;
-  sun.shadow.map?.dispose(); sun.shadow.map = null;
-  sun.shadow.mapSize.set(s, s);
-  const c = sun.shadow.camera;
-  const half = arena.length / 2 + 6, side = arena.width / 2 + 4;
-  // the light's own up axis runs along the pool, so fit a 50 x 25 m box
-  c.left = -half; c.right = half; c.top = half; c.bottom = -half; c.near = 5; c.far = 95;
-  void side;
+  const c = sun.shadow.camera, W = arena.width / 2 + 0.3, L = arena.length / 2, D = arena.depth, q = new THREE.Vector3(), b = new THREE.Box3();
+  sun.updateMatrixWorld(true); sun.target.updateMatrixWorld(true);
+  c.up.set(0, 0, 1); c.position.setFromMatrixPosition(sun.matrixWorld); c.lookAt(q.setFromMatrixPosition(sun.target.matrixWorld)); c.updateMatrixWorld(true); c.matrixWorldInverse.copy(c.matrixWorld).invert();
+  // the water, the start side with its people, the lower seats on the west and the walk on the east
+  for (const [x0, x1, y0, y1, z0, z1] of [[-W, W, -D, 1.2, -L - 0.6, L + 0.6], [-12, 13, 0.3, 2.2, L, L + 4.6], [-18, -12.5, 0.3, 2.4, -5, L - 3], [12.5, 18, 0.3, 2.1, -10, L + 1]])
+    for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) b.expandByPoint(q.set(x, y, z).applyMatrix4(c.matrixWorldInverse));
+  c.left = b.min.x; c.right = b.max.x; c.bottom = b.min.y; c.top = b.max.y; c.near = Math.max(1, -b.max.z - 14); c.far = -b.min.z + 2; // whatever hangs between the lamp and the pool throws a shadow too
   c.updateProjectionMatrix();
-  sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.012; sun.shadow.radius = Math.max(1.2, s / 2600);
+  const long = Math.min(size, renderer.capabilities.maxTextureSize), w = c.right - c.left, h = c.top - c.bottom, m = Math.max(w, h), even = (x) => Math.round((long * x) / m / 8) * 8, sw = even(w), sh = even(h);
+  if (!sun.shadow.map || sun.shadow.mapSize.x !== sw || sun.shadow.mapSize.y !== sh) { sun.shadow.map?.dispose(); sun.shadow.map = null; sun.shadow.mapSize.set(sw, sh); }
+  sun.shadow.bias = -Math.max(0.025, (1.4 * m) / long) / (c.far - c.near); sun.shadow.normalBias = 0.012;
 }
-

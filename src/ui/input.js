@@ -155,11 +155,28 @@ export function helpRows(device, style = 'ps') {
 
 export const HELP = { get kbA() { return helpRows('kbA'); }, get kbB() { return helpRows('kbB'); }, get pad() { return helpRows('pad0'); } };
 
+// ---- controllers whose layout the browser does not know ----
+// The game speaks the "standard" layout: 0 ✕/A, 1 ○/B, 2 □/X, 3 △/Y, 4-7 shoulders and triggers, 8 9 select and
+// start, 10 11 sticks, 12-15 D-pad. Older and cheaper pads arrive raw: other button numbers, the D-pad as one
+// number, the right stick on other axes. raw[i] = the pad's own number for our button i.
+const RAW = { sony: [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11], other: [2, 1, 3, 0, 4, 5, 6, 7, 8, 9, 10, 11] };
+const OFF = { pressed: false, value: 0 };
+export function standard(p) {
+  if (p.mapping === 'standard' || p.mapping === 'xr-standard') return p;
+  const ax = p.axes, raw = RAW[/054c|sony|dualsense|dualshock|playstation|wireless controller/i.test(p.id) ? 'sony' : 'other'], buttons = Array.from({ length: 17 }, (_, i) => p.buttons[raw[i] ?? (i === 16 ? 12 : -1)] || OFF);
+  // the D-pad: eight directions on one axis, resting outside -1..1; or two axes at the end
+  const hat = ax.length > 9 ? ax[9] : 9, k = Math.abs(hat) <= 1.01 ? Math.round((hat + 1) * 3.5) : -1, dx = ax.length === 6 || ax.length === 8 ? ax[ax.length - 2] : 0, dy = ax.length === 6 || ax.length === 8 ? ax[ax.length - 1] : 0, on = (v) => (v ? { pressed: true, value: 1 } : OFF);
+  buttons[12] = on([7, 0, 1].includes(k) || dy < -0.6); buttons[13] = on([3, 4, 5].includes(k) || dy > 0.6); buttons[14] = on([5, 6, 7].includes(k) || dx < -0.6); buttons[15] = on([1, 2, 3].includes(k) || dx > 0.6);
+  return { id: p.id, index: p.index, connected: p.connected, mapping: 'converted', buttons, axes: [ax[0] || 0, ax[1] || 0, ax[2] || 0, (ax.length > 6 ? ax[5] : ax[3]) || 0] };
+}
+/** "DualSense Wireless Controller (STANDARD GAMEPAD Vendor: ...)" -> "DualSense Wireless Controller" */
+export const padName = (p) => (p?.id || '').replace(/\s*\((?:standard gamepad|vendor|xinput).*$/i, '').replace(/^[0-9a-f]{4}-[0-9a-f]{4}-/i, '').trim() || 'Controller';
+
 export class Input {
   constructor(target = window) {
     this.down = new Set();
     this.pressed = new Set();
-    this.padPrev = {};
+    this.seen = {}; // per controller: what is held, and the presses nobody has read yet
     this.onKey = (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
       const k = e.code;
@@ -173,6 +190,10 @@ export class Input {
     target.addEventListener('keydown', this.onKey);
     target.addEventListener('keyup', this.onKey);
     window.addEventListener('blur', this.onBlur);
+    // Browsers do not announce button presses, one has to look. Look often and apart from the
+    // drawing: a short tap must count even when a picture takes long.
+    let idle = 0; this.timer = setInterval(() => { if (!this.any && ++idle % 12) return; this.sample(); }, 8);
+    window.addEventListener('gamepadconnected', () => this.sample());
   }
 
   consume(code) { const had = this.pressed.has(code); this.pressed.delete(code); return had; }
@@ -181,11 +202,32 @@ export class Input {
   reloadBindings() { bindingCache.clear(); }
 
   // (a page inside another page may be refused controllers)
-  pads() { try { return navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : []; } catch { return []; } }
+  pads() {
+    try { const all = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter((p) => p && p.connected !== false).map(standard) : []; this.refused = false; this.any = all.length > 0; return all; } catch { this.refused = true; this.any = false; return []; }
+  }
+  /** Controllers cannot reach this page at all (it is inside another page that does not pass them on). */
+  get blocked() { let no = false; try { no = document.featurePolicy?.allowsFeature?.('gamepad') === false; } catch { /* unknown */ } return no || !!this.refused || !navigator.getGamepads; }
   pad(device) {
     const idx = +device.slice(3);
     return this.pads().find((p) => p.index === idx) ?? null;
   }
+
+  // note every new press, once for the menus and once for the game
+  sample() {
+    const live = this.pads();
+    for (const p of live) {
+      const S = (this.seen[p.index] ??= { held: [], menu: [], game: [], touched: false }), now = p.buttons.map((b) => b.pressed || b.value > 0.5), [ax = 0, ay = 0] = p.axes;
+      // the left stick is a D-pad too in menus
+      const nav = now.slice(); nav[12] ||= ay < -0.6; nav[13] ||= ay > 0.6; nav[14] ||= ax < -0.6; nav[15] ||= ax > 0.6;
+      now.forEach((v, i) => { if (v && !S.held[i]) { S.touched = true; if (S.game.length < 12) S.game.push(i); } });
+      nav.forEach((v, i) => { if (v && !S.nav?.[i] && S.menu.length < 12) S.menu.push(i); });
+      S.held = now; S.nav = nav;
+    }
+    for (const i in this.seen) if (!live.some((p) => p.index === +i)) delete this.seen[i];
+    return live;
+  }
+  /** Has anybody pressed a button on this controller since the last question? */
+  touched(index) { const S = this.seen[index]; if (!S?.touched) return false; S.touched = false; return true; }
 
   read(device) {
     const out = { axes: { surge: 0, sway: 0, heave: 0, yaw: 0, roll: 0, pitch: 0 }, actions: [] };
@@ -202,7 +244,7 @@ export class Input {
       return out;
     }
     if (device.startsWith('pad')) {
-      const pad = this.pad(device);
+      const pad = this.sample().find((p) => p.index === +device.slice(3));
       if (!pad) return out;
       const bnd = cached(device);
       const dz = (v) => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88);
@@ -220,32 +262,20 @@ export class Input {
         const lt = pad.buttons[6]?.value || 0, rt = pad.buttons[7]?.value || 0;
         if (Math.abs(out.axes.heave) < 0.05) out.axes.heave = rt - lt;
       }
-      const prev = this.padPrev[device] || [];
-      const now = pad.buttons.map((x) => x.pressed);
-      for (const act of ACTIONS) { const i = B[act.id]; if (i >= 0 && now[i] && !prev[i]) out.actions.push(act.id); }
-      this.padPrev[device] = now;
+      const S = this.seen[pad.index]; for (const i of S.game.splice(0)) for (const act of ACTIONS) if (B[act.id] === i) out.actions.push(act.id);
     }
     return out;
   }
 
-  // New gamepad button presses on every connected pad since the last call
-  // (menus and the join lobby): [{ pad: index, button }]
+  // New presses on every connected pad since the last call (menus and the lobby): [{ pad: index, button }]
   padPresses() {
-    const out = [];
-    this.navPrev = this.navPrev || {};
-    for (const pad of this.pads()) {
-      const prev = this.navPrev[pad.index] || [];
-      const now = pad.buttons.map((b) => b.pressed || b.value > 0.5);
-      // left stick as a d-pad for menus
-      const ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
-      now[12] = now[12] || ay < -0.6; now[13] = now[13] || ay > 0.6; now[14] = now[14] || ax < -0.6; now[15] = now[15] || ax > 0.6;
-      now.forEach((v, i) => { if (v && !prev[i]) out.push({ pad: pad.index, button: i }); });
-      this.navPrev[pad.index] = now;
-    }
+    const out = []; this.sample();
+    for (const i in this.seen) for (const button of this.seen[i].menu.splice(0)) out.push({ pad: +i, button });
     return out;
   }
 
   dispose() {
+    clearInterval(this.timer);
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('keyup', this.onKey);
     window.removeEventListener('blur', this.onBlur);

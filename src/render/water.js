@@ -18,6 +18,7 @@ export const WATER = {
   uCau: { value: null },
   uT: { value: 0 },
   uK: { value: 1 }, // caustic strength
+  uFine: { value: 1 }, // below 1: keep the caustic lines crisp although fewer points are drawn
   uDepthLoss: { value: new THREE.Vector3(0.062, 0.022, 0.015) }, // per metre of depth
   uRimDir: { value: new THREE.Vector3(0, 0.4, -1) }, uRimCol: { value: new THREE.Color() },
   uFillDir: { value: new THREE.Vector3(1, 0.1, 0) }, uFillCol: { value: new THREE.Color() },
@@ -44,7 +45,7 @@ float wetPart(float a, float b) {
 #endif`;
 
 export const GLSL_CAUSTIC = /* glsl */`
-uniform highp sampler2DArray uCau; uniform float uT, uK;
+uniform highp sampler2DArray uCau; uniform float uT, uK, uFine;
 float cauFrame(vec2 p, float ph, vec2 gx, vec2 gy) {
   float f = mod(uT * 11. + ph, 48.), i = floor(f);
   float a = textureGrad(uCau, vec3(p, i), gx, gy).r, b = textureGrad(uCau, vec3(p, mod(i + 1., 48.)), gx, gy).r;
@@ -52,13 +53,29 @@ float cauFrame(vec2 p, float ph, vec2 gx, vec2 gy) {
   return a * a * 7.;
 }
 vec2 fat(vec2 g, float m) { return g * max(1., m / max(length(g), 1e-7)); } // footprint of at least m
-float caustic(vec3 w, float blur) {
-  vec2 p = w.xz - SUN.xz / SUN.y * w.y, gx = dFdx(p), gy = dFdy(p);
-  float m = exp2(blur) / 256.;
+vec2 cauPlane(vec3 w) { return w.xz - SUN.xz / SUN.y * w.y; }
+// gx, gy: how the place changes from one point of the picture to the next (worked out outside of any branch)
+float caustic(vec3 w, vec2 gx, vec2 gy, float blur) {
+  vec2 p = cauPlane(w);
+  float m = exp2(blur) / 256., f = mix(uFine, 1., smoothstep(1., 4., max(length(gx), length(gy)) * 133.)); gx *= f; gy *= f; // crisp nearby; far away that would only glitter
   mat2 R = mat2(.77, .64, -.64, .77);
   return cauFrame(p * .52, 0., fat(gx * .52, m), fat(gy * .52, m)) * .62
        + cauFrame(R * p * .345 + .37, 19., fat(R * gx * .345, m), fat(R * gy * .345, m)) * .5;
 }`;
+
+// ---- three's light loop, with the same result for less work: the sun's shadow is kept for
+// the caustics; the lamps (none of them throws a shadow) are one real loop instead of a copy
+// of the code for each, and a lamp that does not reach this point is left out.
+{ const L = THREE.ShaderChunk.lights_fragment_begin, a = L.indexOf('#if ( NUM_SPOT_LIGHTS > 0 )'), b = L.indexOf('#if ( NUM_DIR_LIGHTS > 0 )'), sun = /directLight\.color \*= \( directLight\.visible && receiveShadow \) \? (getShadow\( directionalShadowMap[^;]*) : 1\.0;/;
+  if (a < 0 || b < a || !sun.test(L)) throw new Error('three.js changed its light loop');
+  THREE.ShaderChunk.lights_fragment_begin = `float sunShade = 1.;
+${L.slice(0, a)}#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )
+  for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {
+    getSpotLightInfo( spotLights[ i ], geometryPosition, directLight );
+    if ( directLight.visible ) RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+  }
+#endif
+${L.slice(b)}`.replace(sun, 'if ( receiveShadow ) sunShade = $1; directLight.color *= sunShade;'); }
 
 // ---- three's fog, replaced by water. fogDensity < 0 marks the mirror pass:
 // the whole path is under water then (the ray folds at the surface).
@@ -103,13 +120,10 @@ ${glsl?.pars || ''}`)
 {
   vec3 nW = inverseTransformDirection(normal, viewMatrix);
   float under = step(vWP.y, 0.);
+  vec2 gcx = dFdx(cauPlane(vWP)), gcy = dFdy(cauPlane(vWP));
   ${caustics > 0 ? `
-  float cl = max(dot(nW, SUN), 0.), sh = 1.;
-  #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
-    DirectionalLightShadow dls = directionalLightShadows[0];
-    sh = getShadow(directionalShadowMap[0], dls.shadowMapSize, dls.shadowIntensity, dls.shadowBias, dls.shadowRadius, vDirectionalShadowCoord[0]);
-  #endif
-  float c = caustic(vWP, ${lod.toFixed(1)}) * cl * uK * sh * under * ${caustics.toFixed(2)};
+  float cl = max(dot(nW, SUN), 0.);
+  float c = cl <= 0. || under <= 0. ? 0. : caustic(vWP, gcx, gcy, ${lod.toFixed(1)}) * cl * uK * sunShade * under * ${caustics.toFixed(2)};
   reflectedLight.directDiffuse += material.diffuseColor * vec3(.80, 1., 1.) * c;
   reflectedLight.directSpecular += material.specularColor * vec3(.80, 1., 1.) * c * .22;` : ''}
   vec3 loss = exp(min(vWP.y, 0.) * uDepthLoss);

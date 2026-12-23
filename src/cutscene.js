@@ -55,7 +55,9 @@ export class Opening {
       return dt;
     }
     const now = this.tune.now(), late = now === null ? 0 : now - this.t - dt;
-    return late > 0.4 ? dt + late : dt * Math.min(1.25, Math.max(0.8, 1 + late * 2));
+    if (late > 0.4) { this.late = 0; return dt + late; }
+    this.late = (this.late || 0) + (late - (this.late || 0)) * 0.08; // the sound clock moves in small jumps: follow it gently
+    return dt * Math.min(1.12, Math.max(0.9, 1 + this.late * 1.5));
   }
   once(k, at, fn) { if (this.t >= at && !this.fired[k]) { this.fired[k] = 1; fn(); } }
   update(dt) {
@@ -86,7 +88,7 @@ export class Opening {
     this.steps(c);
     const joy = ease((t - HIT - 0.2) / 0.6); P.team.forEach((p, i) => (p.smile = Math.max(joy, i === 1 || i === 2 ? 0.45 * ease((t - TEAM - 0.3) / 1.5) : 0))); P.crew.forEach((p) => (p.smile = joy * 0.8));
     // ---- camera
-    let n = this.shots.length - 1; while (n && t < this.shots[n][0]) n--;
+    let n = this.shots.length - 1; while (n && t < this.shots[n][0]) n--; this.shot = n;
     const [t0, p0, p1, l0, l1, f0, f1, by] = this.shots[n], k = Math.min(1, (t - t0) / ((this.shots[n + 1]?.[0] ?? 28.6) - t0)), e = mix(k, ease(k), 0.45), o = by === 'judge' ? P.judge.g.position : by === 'bot' ? b.position : null;
     c.position.copy(V(p0)).lerp(V(p1), e); this.at.copy(V(l0)).lerp(t0 === DIVE ? b.position : V(l1), e); c.fov = mix(f0, f1, e); if (o) { c.position.add(o); this.at.add(o); }
     if (t > 19 && t < CHEER) { const s = Math.max(0, t - HIT); c.position.x += Math.sin(t * 19) * 0.007 * Math.exp(-s * 3) * (s > 0 ? 1 : 0); c.position.y += Math.sin(t * 23) * 0.004 * Math.exp(-s * 3) * (s > 0 ? 1 : 0); }
@@ -96,6 +98,14 @@ export class Opening {
     c.updateProjectionMatrix();
     if (t >= Opening.LENGTH) this.finish();
     return c;
+  }
+  /** Behind the loading note: the camera in the middle of shot n, with the judge where he is then. */
+  rehearse(n, c) {
+    const [t0, p0, p1, l0, l1, f0, f1, by] = this.shots[n], J = this.people.judge.g, x = this.bx, o = by === 'judge' ? J.position : by === 'bot' ? this.bot.position : null;
+    if (t0 === WALK) { J.position.set(14.3, 0.3, 12.5); J.rotation.y = 0; } else if (t0 === ARRIVE) { J.position.set(x + 7.2, 0.3, 26.95); J.rotation.y = -Math.PI / 2; } else { J.position.copy(this.people.judge.home); J.rotation.y = Math.PI; }
+    this.bot.position.set(x, t0 >= DIVE ? -0.12 : t0 >= HIT - 1 ? 0.2 : 0.85, t0 >= DIVE ? 24.3 : 24.7); this.bot.quaternion.copy(this.qAir);
+    c.position.copy(V(p0)).lerp(V(p1), 0.5); this.at.copy(V(l0)).lerp(t0 === DIVE ? this.bot.position : V(l1), 0.5); if (o) { c.position.add(o); this.at.add(o); }
+    c.fov = (f0 + f1) / 2; c.up.set(0, 1, 0); c.lookAt(this.at); c.updateProjectionMatrix(); return c;
   }
   // The judge: walks along the windows and up to the team reading his sheet, looks at
   // the vehicle, writes, nods; when it floats his arm goes up, and down: go.

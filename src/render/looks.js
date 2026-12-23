@@ -18,21 +18,28 @@ export const LOOKS = {
   },
 };
 
+// Every level draws the same picture: reflections, light shafts, soft contact shadows,
+// bloom, smooth edges, the live hall on the water. They differ only in how many pixels
+// and samples that picture gets.
+//   over: drawing size against the screen's own, at most mp megapixels; low: the smallest share of the screen's size it may shrink to
+//   shadow: points along the pool; mirror: size of the reflection; fx: width of the light-shaft picture and steps along each ray; hall: side of the live picture
 export const QUALITY = {
-  ultra: { label: 'Ultra', note: 'sharper than the screen, up to 4K; for the fastest graphics cards', ss: 1.5, maxW: 3840, msaa: 4, shadow: 4096, mirror: 0.6, mirrorMsaa: 2, live: 2, steps: 44, ao: true, bubbles: 6000, motes: 9000 },
-  high: { label: 'High', note: 'native resolution, every effect', ss: 1, maxW: 2560, msaa: 4, shadow: 3072, mirror: 0.5, mirrorMsaa: 0, live: 4, steps: 28, ao: true, bubbles: 4000, motes: 5000 },
-  medium: { label: 'Medium', note: 'lighter reflections and light shafts', ss: 0.85, maxW: 1920, msaa: 2, shadow: 2048, mirror: 0.35, mirrorMsaa: 0, steps: 20, ao: false, bubbles: 2000, motes: 2500 },
-  low: { label: 'Low', note: 'for laptops', ss: 0.7, maxW: 1280, msaa: 0, shadow: 1024, mirror: 0, mirrorMsaa: 0, steps: 0, ao: false, bubbles: 900, motes: 900 },
+  performance: { label: 'Performance', note: 'fewer pixels, for laptops: up to 1600 × 900', over: 1, mp: 1.45, low: 0.5, msaa: 2, shadow: 3072, mirror: 0.6, mirrorMsaa: 2, fx: 800, steps: 18, hall: 512, sides: 1, bubbles: 3000, motes: 4000 },
+  balanced: { label: 'Balanced', note: 'as sharp as the screen: up to 2560 × 1440', over: 1, mp: 3.7, low: 0.6, msaa: 4, shadow: 4096, mirror: 0.75, mirrorMsaa: 2, fx: 1280, steps: 28, hall: 1024, sides: 1, bubbles: 4000, motes: 6000 },
+  uhd: { label: 'UHD', note: 'up to 3840 × 2160, finer shadows and reflections', over: 1.5, mp: 8.3, low: 0.7, msaa: 4, shadow: 6144, mirror: 0.8, mirrorMsaa: 2, fx: 1440, steps: 40, hall: 1024, sides: 2, bubbles: 6000, motes: 9000 },
+  max: { label: 'MAX', note: 'more pixels than the screen has, everything at its finest', over: 2, mp: 11.1, low: 0.8, msaa: 4, shadow: 8192, mirror: 0.85, mirrorMsaa: 2, fx: 1920, steps: 64, hall: 1536, sides: 2, bubbles: 6000, motes: 9000 },
 };
-export const QUALITY_ORDER = ['ultra', 'high', 'medium', 'low'];
-const STORE = 'life-as-duburi-3-graphics', LEVEL = 'life-as-duburi-3-graphics-auto';
+export const QUALITY_ORDER = ['performance', 'balanced', 'uhd', 'max'];
+/** Drawing size of a level on a screen of w x h pixels, as a factor; and the smallest share of it that may be used. */
+export function drawing(q, w, h) { const Q = QUALITY[q], over = Math.min(Q.over, Math.sqrt((Q.mp * 1e6) / (w * h))); return { over, low: Math.min(0.9, Q.low * Math.min(1 / over, 1)) }; }
+
+const STORE = 'life-as-duburi-3-picture';
 const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } }, write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
 /** What the player chose: 'auto' until they choose something else. */
 export function loadQuality() { const q = read(STORE); return QUALITY[q] ? q : 'auto'; }
 export function saveQuality(q) { write(STORE, q); }
-/** Where Auto begins: at the level it ended on last time with this card, else by the kind of card. */
-export function autoLevel(card) { const [name, q] = (read(LEVEL) || '').split('|'); return name === card.name && QUALITY[q] ? q : { software: 'low', small: 'medium' }[card.kind] || 'high'; }
-export function saveAutoLevel(card, q) { write(LEVEL, `${card.name}|${q}`); }
+/** Where Auto begins; from there it measures (calibrate() in main.js). */
+export const autoLevel = (card) => (card.kind === 'big' ? 'balanced' : 'performance');
 
 /** The graphics card this browser draws with. kind: software (none at all), small (built into the processor) or big. */
 export function graphicsCard(gl) {

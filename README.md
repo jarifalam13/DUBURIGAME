@@ -18,7 +18,7 @@ for the drawing.
 
 Graphics acceleration must be on in the browser (Chrome: Settings > System). On a laptop with two
 graphics cards, give the browser the fast one: Windows Settings > System > Display > Graphics >
-Chrome > High performance. The pause menu shows which card is in use.
+Chrome > High performance. The Settings screen shows which card is in use.
 
 | | Left keyboard | Right keyboard | Gamepad (PS / Xbox) |
 |---|---|---|---|
@@ -52,9 +52,14 @@ menu, on the results and in the opening. Leaving a match keeps the points of the
   marks the last run. The last and the best score are also on the scoreboard in the hall. The list
   belongs to one browser on one computer. A forfeited run is not saved.
 * **Three times of day.** Day, evening and night.
-* **Graphics** (pause menu): Auto, Ultra, High, Medium or Low. Every level aims at 60 FPS and draws at a
-  lower resolution while the computer is behind; Auto also changes the level. The FPS counter at the
-  bottom can be switched off.
+* **Graphics** (Settings, on the title screen, in the lobby and in the pause menu): Auto, Performance,
+  Balanced, UHD or MAX. All levels have the same reflections, light and glow; they differ in how many
+  points and samples are drawn. Auto measures your graphics card while the pool fills and takes the
+  best level that stays smooth. While you play, the picture is drawn a little smaller for a moment when
+  the card falls behind, and pictures come evenly on 60, 120, 144 Hz and faster screens.
+* **Controllers** join with any button: on the title screen, in the lobby, and also in the middle of a
+  match, where the controller takes over from the keyboard. If the cable comes out, the match pauses.
+  A small guide to the buttons can stay in the corner (Settings).
 
 ![The crew hold the vehicle while the judge writes on his run sheet](screenshots/team.jpg)
 

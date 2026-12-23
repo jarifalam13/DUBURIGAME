@@ -27,12 +27,14 @@ import { createRov, createItem } from './render/rov.js';
 import { createCourse, ned } from './render/course3d.js';
 import { createBubbles } from './render/bubbles.js';
 import { createMotes } from './render/motes.js';
-import { LOOKS, QUALITY, QUALITY_ORDER, loadQuality, saveQuality, autoLevel, saveAutoLevel, graphicsCard } from './render/looks.js';
+import { LOOKS, QUALITY, QUALITY_ORDER, drawing, loadQuality, saveQuality, autoLevel, graphicsCard } from './render/looks.js';
+import { Governor, CardClock } from './render/governor.js';
 import { HUD } from './ui/hud.js';
-import { Input, DEVICES, ACTIONS, KEY_AXES, getBindings, saveBindings, resetBindings } from './ui/input.js';
-import { controlsScreenHTML, highlightPad, quickCardHTML } from './ui/controls.js';
+import { Input, DEVICES, ACTIONS, KEY_AXES, getBindings, saveBindings, resetBindings, padName } from './ui/input.js';
+import { controlsScreenHTML, highlightPad, quickCardHTML, guideHTML, highlightGuide } from './ui/controls.js';
 import { Sound } from './ui/audio.js';
 import { Menu, resultsHTML, rulesHTML, controlsHTML, GAME_NAME } from './ui/menu.js';
+import { settingsHTML } from './ui/settings.js';
 
 const CAMS = ['chase', 'front', 'down'];
 const TASK_NAME = { gate: 'Gate', slalom: 'Slalom', bin: 'Bin', torpedo: 'Torpedoes', octagon: 'Octagon', home: 'Return home' };
@@ -42,7 +44,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 // NED body->world quaternion [w,x,y,z] -> three.js quaternion (basis change P q P^T)
 function nedQuat(q, out) { return out.set(q[2], -q[3], -q[1], q[0]); }
 const MAX_RPM = 3500; // T200 at 16 V
-const AUTO = !/[?&]fixed/.test(location.search); // ?fixed keeps the render scale (tests, screenshots)
+const AUTO = !/[?&]fixed/.test(location.search); // ?fixed: always the full drawing size, nothing is measured (tests, screenshots)
+const turn = () => new Promise((ok) => requestAnimationFrame(ok)), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 class App {
   constructor(root) {
@@ -54,6 +57,8 @@ class App {
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.card = graphicsCard(this.renderer.getContext());
+    this.gov = new Governor(); this.watch = new CardClock(this.renderer.getContext());
+    this.fitWindow();
     { const q = loadQuality(); this.auto = q === 'auto'; this.quality = this.auto ? autoLevel(this.card) : q; }
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.setClearColor(0x040b0f, 1);
@@ -62,86 +67,147 @@ class App {
     root.appendChild(this.ui);
     this.fpsEl = document.createElement('div'); this.fpsEl.className = 'fps'; root.appendChild(this.fpsEl);
     { let on = '1'; try { on = localStorage.getItem('life-as-duburi-3-fps') ?? '1'; } catch { /* ignore */ } this.fpsOn = on !== '0'; this.fpsEl.hidden = !this.fpsOn; }
+    { let on = '1'; try { on = localStorage.getItem('life-as-duburi-3-guide') ?? '1'; } catch { /* ignore */ } this.guideOn = on !== '0'; }
     this.logoTexture = imageTexture('logo');
     this.input = new Input(window);
     this.sound = new Sound();
-    this.menu = new Menu(this.ui, { thumb: (bot, color) => this.thumb(bot, color), onStart: (cfg) => this.start(cfg), sound: this.sound, input: this.input, card: this.card, onControls: (dev) => this.openControlsFromMenu(dev), onQuit: () => this.quitGame() });
+    this.menu = new Menu(this.ui, { thumb: (bot, color) => this.thumb(bot, color), onStart: (cfg) => this.start(cfg), sound: this.sound, input: this.input, card: this.card, onControls: (dev) => this.openControlsFromMenu(dev), onSettings: () => this.openSettingsFromMenu(), onQuit: () => this.quitGame() });
     // a controller plugged in: tell the player how to join / see its layout
-    window.addEventListener('gamepadconnected', (e) => { if (this.state === 'menu') this.menu.flash(`Controller ${e.gamepad.index + 1} connected — press ✕ / A to join, Share / View for its layout`); });
+    window.addEventListener('gamepadconnected', (e) => { if (this.state === 'menu') this.menu.flash(`${padName(e.gamepad)} connected. Press any button on it to play`); else if (this.state === 'game' && !this.opening) this.hud?.toast(this.viewPlayers[0], `${padName(e.gamepad)} connected: press any button to fly with it`, 0, 'info'); });
+    window.addEventListener('gamepaddisconnected', (e) => { const i = this.devices?.indexOf(`pad${e.gamepad.index}`) ?? -1; if (this.state !== 'game' || i < 0 || this.game.players[i].left) return; this.hud?.toast(i, 'Controller lost. Connect it again and press any button', 0, 'warn'); if (!this.opening && !this.paused) this.openPause(i); });
     this.thumbs = new Map();
     this.state = 'menu';
     this.applyQuality();
     this.menuScene();
     this.menu.show('title');
-    this.resize();
-    window.addEventListener('resize', () => this.resize());
+    // stretch the picture while the window is pulled about, and make it anew when that is over
+    window.addEventListener('resize', () => { this.canvas.style.width = `${window.innerWidth}px`; this.canvas.style.height = `${window.innerHeight}px`; clearTimeout(this.sizing); this.sizing = setTimeout(() => this.resize(), 140); });
     window.addEventListener('keydown', (e) => this.onKey(e));
-    this.last = performance.now();
     this.fps = 60;
+    this.compile(this.menuCam).then(async () => { if (this.state === 'menu') { this.warmUp(); await this.calibrate(); if (this.state === 'menu') this.titleSize = this.gov.k; } this.ready = true; });
     this.renderer.setAnimationLoop((t) => this.frame(t));
     window.__duburi = this; this.loadPeople = () => loadPeople(this.pictureSize()); // handle for tests / debugging
   }
 
+  // ------------------------------------------------------------------ graphics level, drawing size and pace
   applyQuality() {
-    const q = QUALITY[this.quality];
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.pipe?.dispose();
-    this.pipe = createPipeline(this.renderer, this.quality);
-    this.load = { w: [], sum: 0, skip: 8 };
-    if (this.world) {
-      setupSunShadow(this.renderer, this.pool.sun, q.shadow, this.arena);
-      this.fillWater();
-      this.scene.traverse((m) => { if (m.material) m.material.needsUpdate = true; });
+    const q = QUALITY[this.quality]; if (this.pipe) this.pipe.setQuality(this.quality); else this.pipe = createPipeline(this.renderer, this.quality);
+    this.gov.min = AUTO ? drawing(this.quality, this.canvas.width, this.canvas.height).low : 1; this.gov.cut(1);
+    if (!this.world) return;
+    setupSunShadow(this.renderer, this.pool.sun, q.shadow, this.arena);
+    this.fillWater(); if (this.opening) this.opening.bubbles = this.bubbles;
+    if (this.cube.width !== q.hall) { this.cube.setSize(q.hall, q.hall); this.captureHall([0, 1, 2, 3, 4, 5]); }
+  }
+
+  // full-size pictures of the people, except on a computer that draws with its processor's own graphics at the lightest level
+  pictureSize() { return this.quality === 'performance' && this.card.kind !== 'big' ? 1024 : 0; }
+
+  // All shaders of the scene at once: the browser works on them side by side, and the note on the screen keeps moving.
+  async compile(cam) {
+    const r = this.renderer, spare = this.spares(); this.scene.add(spare); r.setRenderTarget(this.pipe.targets().scene.rt);
+    let done; try { done = r.compileAsync(this.scene, cam); } finally { r.setRenderTarget(null); }
+    await Promise.race([done, wait(25000)]); spare.removeFromParent();
+  }
+  // one of everything that only appears later in a match
+  spares() { const g = new THREE.Group(); for (const [i, k] of ['marker', 'torpedo', 'cup', 'spoon'].entries()) { const m = createItem(k, '#35a7d8'); m.position.set(i * 0.3, -1, 0); g.add(m); } return g; }
+
+  // Behind the loading note: draw everything once, very small, so that during play nothing has to be
+  // prepared any more: no shader, no picture, no buffer.
+  warmUp() {
+    const r = this.renderer, full = { x: 0, y: 0, w: this.W, h: this.H }, cam = new THREE.PerspectiveCamera(70, this.W / this.H, 0.05, 120), spare = this.spares(), all = [], bx = this.game ? this.bots[0].m.group.position.x : 0;
+    upload(r, true); this.scene.add(spare); this.scene.traverse((o) => { if (o.frustumCulled) { all.push(o); o.frustumCulled = false; } });
+    const seen = this.splash.points.visible; this.splash.points.visible = true;
+    for (const [p, l] of [[[bx + 3, 3.2, 21], [bx, 0.4, 27]], [[bx - 1.3, -0.9, 22.4], [bx, 0.4, 25]]]) { cam.position.set(...p); cam.lookAt(...l); r.shadowMap.needsUpdate = true; this.pipe.render(this.world, cam, full, 0, 0.04); }
+    this.hud?.update(1); this.captureHall([2]); this.surface.disturb(0, 0, 1e-6, 0.1); this.surface.simulate(r, 0.04);
+    for (const o of all) o.frustumCulled = true; this.splash.points.visible = seen; spare.removeFromParent();
+    // keep the shaders for the next match: they are the same ones
+    for (const p of r.info.programs) if (!p.kept) { p.kept = true; p.usedTimes++; }
+  }
+
+  // Milliseconds of the graphics card for each job (a function that draws one picture), the best of n.
+  async time(jobs, n = 1) {
+    const best = jobs.map(() => Infinity), C = this.watch, gl = this.renderer.getContext(), px = new Uint8Array(4);
+    for (let r = 0; r < n; r++) for (let i = 0; i < jobs.length; i++) {
+      if (C.works) { C.start(i); jobs[i](); C.stop(); if (i % 3 === 2) await turn(); }
+      else { const t = performance.now(); jobs[i](); jobs[i](); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); best[i] = Math.min(best[i], (performance.now() - t) / 2); await turn(); }
     }
-    if (this.W) this.resize();
+    for (let k = 0; C.works && C.open.length && k < 90; k++) { await turn(); C.read((ms, i) => { best[i] = Math.min(best[i], ms); }); }
+    if (C.works && best.every((x) => x === Infinity)) { C.broken = true; return this.time(jobs, n); } // no answer: measure with the clock on the wall
+    return best.map((x) => (x < Infinity ? x : null));
   }
-
-  // full-size pictures of the people on High and Ultra
-  pictureSize() { return this.quality === 'ultra' || this.quality === 'high' ? 0 : 1024; }
-
-  // Keep it at 60: watch how long pictures take, half a second at a time. Too slow:
-  // draw at a lower resolution, by as much as is missing; if the lowest one is not
-  // enough, Auto also goes a level down. With room to spare: back up. When a lower
-  // resolution brings nothing, the screen itself sets the pace (50 Hz, or the 30 of
-  // a battery saver): take it back and leave it alone.
-  autoScale(ms) {
-    const L = this.load, k = this.pipe.scale, MIN = 0.5;
-    if (!AUTO || document.hidden || !(ms > 0) || ms > 1500 || L.hold) return;
-    if (L.skip > 0) { L.skip--; return; }
-    L.w.push(ms); L.sum += ms; if (L.w.length < 10 || L.sum < 500) return;
-    const m = L.w.sort((a, b) => a - b)[L.w.length >> 1], sum = L.sum; L.w = []; L.sum = 0;
-    const set = (x) => { this.pipe.setScale(x); L.skip = 3; };
-    if (L.from && m > L.before * 0.96 && m < 30) { set(L.from); L.hold = true; return; }
-    L.from = 0;
-    if (m > 18.6) {
-      L.calm = 0; L.first ??= { m, k };
-      if (L.up) { L.cap = L.up; L.up = 0; set(L.cap); } // one step too far: back to where it was smooth
-      else if (k > MIN + 0.01) { L.before = m; L.from = k; set(Math.max(MIN, k * Math.min(0.92, Math.max(0.6, Math.sqrt(15.5 / m))))); }
-      else if (m > L.first.m * 0.94 && m < 36) { set(L.first.k); L.hold = true; }
-      else if (this.auto && this.quality !== 'low') { this.quality = QUALITY_ORDER[QUALITY_ORDER.indexOf(this.quality) + 1]; saveAutoLevel(this.card, this.quality); this.applyQuality(); }
-      else L.hold = true;
-    } else { L.up = 0; if (m < 17.4 && k < (L.cap || 1) - 0.005) { L.calm = (L.calm || 0) + sum; if (L.calm > 5000) { L.calm = 0; L.up = k; set(Math.min(L.cap || 1, k * 1.12)); } } }
+  // The pictures to measure: every shot of the opening and some places in the pool, or the title.
+  jobs() {
+    const r = this.renderer, full = { x: 0, y: 0, w: this.W, h: this.H }, cam = (fov) => new THREE.PerspectiveCamera(fov, this.W / this.H, 0.04, 120), sides = new Float32Array(6);
+    const draw = (c, rects) => { r.shadowMap.needsUpdate = true; for (const q of rects) { c.aspect = q.w / q.h; c.updateProjectionMatrix(); this.pipe.render(this.world, c, q, 0); } if (c.position.y < 0 && this.surface.through(c, sides)) this.captureHall([2]); };
+    if (this.state === 'menu') return [() => draw(this.aimMenu(0), [full])];
+    const out = [], o = this.opening;
+    if (o) for (let i = 0; i < o.shots.length; i++) { const c = cam(40); out.push(() => draw(o.rehearse(i, c), [full])); }
+    const rects = this.views.map((v) => v.rect), g = this.game.course, at = (p, d, h) => [ned(p[0] + d, p[1] + d * 0.4, h), ned(p[0], p[1], p[2])];
+    const places = [at(g.gate.pos, -3, 0.9), at(g.octagon.pos, -3.4, 1.1), at(g.board.pos, -2.6, 0.9), [new THREE.Vector3(2, -1.6, 12), new THREE.Vector3(0, 0.6, 5)]];
+    for (const [p, l] of places) { const c = cam(54); c.position.copy(p); c.lookAt(l); out.push(() => draw(c, rects)); }
+    return out;
   }
+  /**
+   * How long does the graphics card need for the pictures to come? Auto first settles the pace: every
+   * refresh of the screen if the card can do that as sharp as the screen; then it goes up to the finer
+   * levels as long as that does not cost sharpness. Every shot of the opening gets the size it runs smoothly at.
+   */
+  async calibrate(job = (this.job = {})) {
+    const G = this.gov, view = () => drawing(this.quality, this.canvas.width, this.canvas.height), shots = this.opening?.shots.length || 0, gone = () => this.job !== job; this.sizes = null;
+    if (!AUTO) return;
+    const jobs = this.jobs(), at = (k) => (this.pipe.scale = k), level = (q) => { if (q !== this.quality) { this.quality = q; this.applyQuality(); } };
+    if (this.auto) level(autoLevel(this.card));
+    // far too slow (no graphics card at all): the smallest picture, and no measuring that takes a minute
+    at(1); if (this.firstPicture(jobs[0]) > 260) { if (this.auto) level('performance'); G.fit([400], 0.8, view().low); G.cut(G.min); return; }
+    const all = async () => { at(1); const a = await this.time(jobs), b = gone() ? a : await this.time(jobs); return a.map((x, i) => Math.min(x ?? Infinity, b[i] ?? Infinity)).map((x) => (x < Infinity ? x : 5)); };
+    let ms = await all(); if (gone()) return;
+    const top = ms.map((x, i) => [x, i]).sort((a, b) => b[0] - a[0]).slice(0, 3).map((x) => x[1]), first = this.quality; let h = ms[top[0]];
+    const heavy = async () => { at(1); return Math.max(...(await this.time(top.map((i) => jobs[i]), 2)).map((x) => x ?? 0)) || h; };
+    at(0.6); const small = (await this.time([jobs[top[0]]], 2))[0] ?? h * 0.5, share = Math.min(0.95, Math.max(0.3, (h - small) / (h * 0.64))); if (gone()) return;
+    let every = 0;
+    if (this.auto) {
+      every = G.pace(ms, share); let i = QUALITY_ORDER.indexOf(this.quality);
+      const points = () => view().over * Math.min(1, G.size(h, share, every)); // sharpness of the heaviest picture: points drawn for each point of the screen
+      while (i > 0 && G.size(h, share, every) < 0.62) { level(QUALITY_ORDER[--i]); h = await heavy(); if (gone()) return; }
+      while (i < 3 && G.size(h, share, every) > 1.02) {
+        const was = view().over, before = h, next = drawing(QUALITY_ORDER[i + 1], this.canvas.width, this.canvas.height).over, guess = h * (1 - share + share * (next / was) ** 2) * 1.12;
+        if (next * Math.min(1, G.size(guess, share, every)) < was * 0.85) break; // clearly too much: do not even try
+        level(QUALITY_ORDER[++i]); h = await heavy(); if (gone()) return;
+        if (points() < was) { level(QUALITY_ORDER[--i]); h = before; break; }
+      }
+      if (this.quality !== first) { ms = await all(); if (gone()) return; }
+    }
+    const k = G.fit(ms, share, view().low, every); this.sizes = { shots: k.slice(0, shots), rest: Math.min(...k.slice(shots)), ms, share };
+    G.cut(shots ? k[0] : this.sizes.rest);
+  }
+  firstPicture(draw) { const gl = this.renderer.getContext(), t = performance.now(); draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); return performance.now() - t; }
 
   // "58 FPS" in the corner, twice a second
   countFrame(ms) {
-    const F = (this.F ??= { n: 0, t: 0 }); if (ms > 1500) { F.n = F.t = 0; return; }
+    const F = (this.F ??= { n: 0, t: 0 }); if (!(ms < 1500)) { F.n = F.t = 0; return; }
     F.n++; F.t += ms; if (F.t < 500) return;
     this.fps = (F.n * 1000) / F.t; F.n = F.t = 0; this.fpsEl.textContent = `${Math.round(this.fps)} FPS`;
+    const now = this.ov?.querySelector('.gfx-now'); if (now) now.textContent = this.graphicsNote();
   }
   showFps(on) { this.fpsOn = on; this.fpsEl.hidden = !on; try { localStorage.setItem('life-as-duburi-3-fps', on ? '1' : '0'); } catch { /* ignore */ } }
-  // what the pictures are drawn with, for the pause menu
-  graphicsNote() { const c = this.renderer.domElement, k = Math.min(QUALITY[this.quality].ss * this.pipe.scale, QUALITY[this.quality].maxW / c.width); return `${Math.round(this.fps)} FPS at ${Math.round(c.width * k)} × ${Math.round(c.height * k)}, drawn by ${esc(this.card.name)}`; }
-  chooseQuality(q) { saveQuality(q); this.auto = q === 'auto'; this.quality = this.auto ? autoLevel(this.card) : q; this.applyQuality(); }
-
-  resize() {
-    const w = window.innerWidth, h = window.innerHeight;
-    this.renderer.setSize(w, h, false);
-    this.canvas.style.width = `${w}px`;
-    this.canvas.style.height = `${h}px`;
-    this.W = w; this.H = h;
-    if (this.views) this.layoutViews();
+  // the small controls guide in the corner of each player's view
+  showGuide(on = this.guideOn) {
+    if (on !== this.guideOn) { this.guideOn = on; try { localStorage.setItem('life-as-duburi-3-guide', on ? '1' : '0'); } catch { /* ignore */ } }
+    if (this.hud && this.devices) this.devices.forEach((d, i) => this.hud.setGuide(i, on && d !== 'cpu' ? guideHTML(d, d.startsWith('pad') ? this.input.pad(d) : null) : null));
   }
+  // what the picture is drawn with at this moment
+  graphicsNote() { const [w, h] = this.pipe.used; return `${this.auto ? `Auto: ${QUALITY[this.quality].label}` : QUALITY[this.quality].label}, ${w} × ${h} points, ${Math.round(this.fps)} FPS, ${this.card.name}`; }
+  async chooseQuality(q) {
+    saveQuality(q); this.auto = q === 'auto'; const l = this.auto ? autoLevel(this.card) : q; this.quality = l; this.applyQuality();
+    const job = (this.job = {}); this.busy = true; try { await this.calibrate(job); } finally { if (this.job === job) this.busy = false; }
+    if (this.state === 'menu') this.titleSize = this.gov.k;
+  }
+
+  fitWindow() {
+    const w = window.innerWidth, h = window.innerHeight, r = this.renderer; r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); r.setSize(w, h, false);
+    this.canvas.style.width = `${w}px`; this.canvas.style.height = `${h}px`; this.W = w; this.H = h;
+  }
+  resize() { this.fitWindow(); this.gov.min = AUTO ? drawing(this.quality, this.canvas.width, this.canvas.height).low : 1; if (this.views) this.layoutViews(); }
 
   // ------------------------------------------------------------------ the pool
   buildWorld(lookId, depth) {
@@ -156,7 +222,7 @@ class App {
     this.pool = createPool(scene, look, { arena, logoTexture: this.logoTexture });
     this.hall = createHall(look, this.logoTexture, { minutes: this.cfg?.runMinutes, last: lastRun(), best: ranking()[0] });
     scene.add(this.hall.root);
-    this.cube = new THREE.WebGLCubeRenderTarget(1024, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    this.cube = new THREE.WebGLCubeRenderTarget(QUALITY[this.quality].hall, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     this.cubeCam = new THREE.CubeCamera(0.1, 120, this.cube); this.cubeCam.position.set(0, HALL.cy, 0);
     this.surface = createSurface(scene, { arena, hallTexture: this.cube.texture });
     this.surface.groups.dry.push(this.hall.root);
@@ -171,27 +237,32 @@ class App {
     this.captureHall(true);
     return scene;
   }
-  // The hall as the water sees it. Once in full (which also lights the deck and
-  // the people); after that one side per frame, so you see people walk above you.
+  // The hall as the water sees it. all = true: every side, and from that the light on the deck and
+  // the people. Otherwise a list of sides to draw anew, so you see people walk above you.
   captureHall(all) {
     const r = this.renderer, out = [this.pool.root, this.surface.mesh, this.bubbles.points, this.motes.points, this.splash.points, this.course3d?.group, ...(this.bots || []).map((b) => b.m.group)].filter(Boolean);
-    const vis = out.map((o) => o.visible), d = this.scene.fog.density, bg = this.scene.background, sc = r.getScissorTest(), hv = this.hall.root.visible, old = r.getRenderTarget();
+    const vis = out.map((o) => o.visible), d = this.scene.fog.density, sc = r.getScissorTest(), hv = this.hall.root.visible, old = r.getRenderTarget(), under = this.people?.state.below;
     this.people?.below(false); out.forEach((o) => (o.visible = false)); this.hall.root.visible = true; this.scene.fog.density = 0; r.setScissorTest(false);
-    if (all) {
-      const au = r.shadowMap.autoUpdate; r.shadowMap.needsUpdate = true; void au;
+    if (all === true) {
+      r.shadowMap.needsUpdate = true;
       this.cubeCam.update(r, this.scene);
       const pm = new THREE.PMREMGenerator(r), rt = pm.fromCubemap(this.cube.texture); pm.dispose();
       this.dryEnv?.dispose(); this.dryEnv = rt;
       this.hall.setEnv(rt.texture, this.look.hall.env); this.dressPeople();
       this.cubeCam.update(r, this.scene);
-    } else {
-      const i = [2, 0, 2, 1, 2, 4, 2, 5][(this.face = ((this.face ?? 0) + 1) % 8)]; // the side overhead most often
-      r.setRenderTarget(this.cube, i); r.clear(); r.render(this.scene, this.cubeCam.children[i]);
-    }
-    r.setRenderTarget(old); r.setScissorTest(sc); this.scene.background = bg; this.scene.fog.density = d; out.forEach((o, i) => (o.visible = vis[i])); this.hall.root.visible = hv;
+    } else all.forEach((i, k) => { this.cube.texture.generateMipmaps = k === all.length - 1; r.setRenderTarget(this.cube, i); r.render(this.scene, this.cubeCam.children[i]); });
+    this.people?.below(!!under); r.setRenderTarget(old); r.setScissorTest(sc); this.scene.fog.density = d; out.forEach((o, i) => (o.visible = vis[i])); this.hall.root.visible = hv;
   }
-  // is it time for the next side of the live picture on the surface?
-  liveNow() { const n = QUALITY[this.quality].live; return !!n && (this.tick = (this.tick || 0) + 1) % n === 0; }
+  // Sides of the live picture to draw anew in this frame: only what these cameras can see through
+  // the surface, the one that has waited longest first. The same amount of work in every frame.
+  sides(cams) {
+    const n = (this.rays ??= new Float32Array(6)), sum = (this.raysAll ??= new Float32Array(6)), age = (this.sideAge ??= new Float32Array(6)), list = (this.sideList ??= []); sum.fill(0); list.length = 0; let all = 0;
+    for (const c of cams) if (this.surface.through(c, n)) for (let i = 0; i < 6; i++) { sum[i] += n[i]; all += n[i]; }
+    if (!all) return list;
+    for (let i = 0; i < 6; i++) if (sum[i]) age[i] += 1 + (2 * sum[i]) / all;
+    for (let k = 0; k < QUALITY[this.quality].sides; k++) { let b = -1; for (let i = 0; i < 6; i++) if (sum[i] && !list.includes(i) && (b < 0 || age[i] > age[b])) b = i; if (b >= 0) { list.push(b); age[b] = 0; } }
+    return list;
+  }
   dressPeople() { if (this.people && this.dryEnv) this.people.group.traverse((o) => { if (o.material?.isMeshStandardMaterial && o.material.envMap !== this.dryEnv.texture) { o.material.envMap = this.dryEnv.texture; o.material.envMapIntensity = this.look.hall.env * 1.15; o.material.needsUpdate = true; } }); }
   // bubbles and specks follow the graphics level
   fillWater() {
@@ -199,7 +270,7 @@ class App {
     this.bubbles?.dispose(); this.motes?.dispose();
     this.bubbles = createBubbles(this.scene, { max: q.bubbles });
     this.motes = createMotes(this.scene, q.motes, 0.5 + this.look.sunI * 0.35);
-    this.surface.hideInMirror(this.motes.points);
+    this.surface.hidden.length = 0; this.surface.hidden.push(this.motes.points);
   }
   addHeadlight() {
     if (!this.look.headlight) return null;
@@ -220,7 +291,7 @@ class App {
       return { m, i, id, p, yaw, th: BOTS[id].thrusters.map((_, k) => ({ n: 0.16 + 0.05 * (k % 3) })) };
     });
     this.menuCam = new THREE.PerspectiveCamera(33, 1, 0.05, 120);
-    this.menuT = 0;
+    this.menuT = 0; this.gov.cut(this.titleSize ?? 1);
   }
 
   // lobby pictures, drawn by the same renderer: dark studio, website materials
@@ -276,12 +347,16 @@ class App {
     const n = document.createElement('div');
     n.className = 'loading'; n.innerHTML = '<p>Filling the pool</p>';
     this.ui.appendChild(n);
-    // let the note paint before the shaders compile
+    const note = n.firstChild, load = (this.loadId = {}); this.busy = true;
+    // let the note paint before the work begins
     requestAnimationFrame(() => setTimeout(async () => {
-      const tick = setInterval(() => { const p = progress(); if (p < 1) n.firstChild.textContent = `Filling the pool ${Math.round(p * 100)}%`; }, 150);
+      const tick = setInterval(() => { const p = progress(); if (p < 1) note.textContent = `Filling the pool ${Math.round(p * 100)}%`; }, 150);
       const L = await loadPeople(this.pictureSize()).catch((e) => { console.warn('people not loaded', e); return null; });
-      clearInterval(tick);
-      this.begin(cfg, L); this.warmUp(); this.last = this.openedAt = performance.now(); n.classList.add('out'); setTimeout(() => n.remove(), 700);
+      clearInterval(tick); note.textContent = 'Switching on the lights'; await turn();
+      this.begin(cfg, L); await turn(); await this.compile(this.views[0].cam); await turn(); this.warmUp(); await turn();
+      note.textContent = 'Measuring the graphics card'; await this.calibrate();
+      if (this.loadId !== load) return;
+      this.busy = false; this.gov.last = 0; this.openedAt = performance.now(); n.classList.add('out'); setTimeout(() => n.remove(), 700);
     }, 30));
   }
 
@@ -293,7 +368,7 @@ class App {
     this.course3d = createCourse(c);
     this.course3d.group.traverse((o) => { if (o.isMesh) { o.castShadow = !o.material.transparent; o.receiveShadow = true; } });
     scene.add(this.course3d.group);
-    this.devices = cfg.players.map((p) => p.device);
+    this.devices = cfg.players.map((p) => p.device); this.keys = []; // keys[i]: the keyboard a player keeps beside a controller taken up during the match
     // a button still held from the lobby (Options to start) must not fire in the game
     this.devices.forEach((d) => { if (d.startsWith('pad')) this.input.read(d); });
     this.pilots = cfg.players.map((p, i) => (p.device === 'cpu' ? new Autopilot(game, i) : null));
@@ -306,40 +381,22 @@ class App {
     });
     this.world.rimOffset = 2.92;
     const bx = game.players[0].veh.p[1];
-    if (L) { this.people = createPoolside(scene, L, bx, this.hall.kit); this.surface.groups.dry.push(...this.people.group.children.filter((o) => o !== this.people.swim.g && o !== this.people.swim.mask)); this.people.update(0.01); }
+    if (L) { this.people = createPoolside(scene, L, bx, this.hall.kit, this.quality === 'performance' && this.card.kind !== 'big'); this.surface.groups.dry.push(...this.people.group.children.filter((o) => o !== this.people.swim.g && o !== this.people.swim.mask)); this.people.update(0.01); }
     this.captureHall(true);
     this.itemMeshes = new Map();
     this.cams = game.players.map(() => 'chase');
     this.hud = new HUD(this.ui, game, { cams: this.cams, onPause: () => this.openPause(this.viewPlayers[0]), onQuit: () => this.confirmQuit() });
     // each player sees their own controller / key layout for the first seconds
     this.devices.forEach((d, i) => { if (d !== 'cpu') this.hud.showCard(i, quickCardHTML(d, d.startsWith('pad') ? this.input.pad(d) : null), 9); });
+    this.showGuide();
     this.buildViews();
     this.acc = 0;
     this.pingNext = c.pingers.map(() => 0);
     this.paused = false;
     this.overShown = false;
-    this.last = performance.now();
-    this.load = { w: [], sum: 0, skip: 20 };
     this.state = 'game';
     this.syncMeshes(1, 0);
     if (this.people && cfg.opening) this.playOpening(bx);
-  }
-
-  // Draw one picture of every kind behind the loading note, so that shaders are
-  // compiled and pictures are on the card before anything moves.
-  warmUp() {
-    const r = this.renderer, full = { x: 0, y: 0, w: this.W, h: this.H };
-    upload(r, true);
-    if (this.opening) {
-      const c = new THREE.PerspectiveCamera(40, this.W / this.H, 0.05, 120), bx = this.opening.bx, seen = this.splash.points.visible;
-      this.splash.points.visible = true;
-      for (const [p, l] of [[[10.5, 6.4, 3], [-1, 1.4, 27]], [[bx + 3, 1.6, 23.9], [bx + 2.5, 1.4, 26.8]], [[bx - 2, 1, 22.6], [bx, 0.9, 25]], [[bx - 1.3, -0.34, 23], [bx, -0.12, 24.5]]]) { c.position.set(...p); c.lookAt(...l); r.shadowMap.needsUpdate = true; this.pipe.render(this.world, c, full, 0); }
-      this.splash.points.visible = seen;
-    }
-    r.shadowMap.needsUpdate = true;
-    for (const v of this.views) this.renderView(v, 0);
-    if (this.people) this.captureHall(false);
-    r.getContext().finish();
   }
 
   playOpening(bx) {
@@ -354,7 +411,7 @@ class App {
   }
   endOpening() {
     if (!this.opening) return;
-    this.opening.finish(); this.opening = null; this.ui.classList.remove('opening');
+    this.opening.finish(); this.opening = null; this.ui.classList.remove('opening'); this.shot = -1; this.gov.cut(this.sizes?.rest);
     this.cine?.classList.add('out'); const c = this.cine; setTimeout(() => c?.remove(), 700); this.cine = null;
     this.hud?.root.classList.remove('off');
     this.input.pressed.clear(); this.devices.forEach((d) => { if (d.startsWith('pad')) this.input.read(d); });
@@ -371,7 +428,8 @@ class App {
     if (this.look.headlight) this.bots.forEach((b, i) => b.head?.aim(b.m.group, this.game.players[i].design.dims));
     this.people.update(dt); this.splash.update(dt); this.bubbles.update(dt, this.clock); this.surface.simulate(this.renderer, dt);
     c.aspect = this.W / this.H; c.updateProjectionMatrix();
-    if (c.position.y < 0 && this.liveNow()) this.captureHall(false);
+    if (o.shot !== this.shot) { this.shot = o.shot; this.gov.cut(this.sizes?.shots[o.shot]); } // a cut: the size measured for this shot
+    this.pipe.scale = this.gov.k; if (c.position.y < 0) { c.updateMatrixWorld(); this.captureHall(this.sides([c])); }
     this.renderer.shadowMap.needsUpdate = true;
     this.pipe.render(this.world, c, { x: 0, y: 0, w: this.W, h: this.H }, this.clock);
     this.sound.update?.(dt, { underwater: c.position.y < 0, depth: 0.4, paused: false, music: true, vehicles: [{ n: this.bots[0].n0.map((q) => q.n), maxRpm: MAX_RPM, blades: 3, size: 't200', dist: 0.6, pan: 0 }] });
@@ -496,7 +554,7 @@ class App {
     for (const { pad, button } of presses) {
       const owner = this.nav.owner;
       const ownerPad = owner >= 0 && this.devices?.[owner]?.startsWith('pad') ? +this.devices[owner].slice(3) : -1;
-      if (ownerPad >= 0 && pad !== ownerPad && button !== 9) continue; // the owner drives their menu
+      if (ownerPad >= 0 && pad !== ownerPad && button !== 9 && this.input.pad(`pad${ownerPad}`)) continue; // the owner drives their menu
       if (button === 12) this.navMove(-1);
       else if (button === 13) this.navMove(1);
       else if (button === 0) this.navActivate();
@@ -528,8 +586,7 @@ class App {
         ${b('forfeit', 'Forfeit run', 'lose this run\'s points and start again from the dock', 'warn')}
         ${humans > 1 ? b('leave', 'Leave match', 'the others keep playing', 'warn') : ''}
         ${b('restart', 'Restart match', 'same players, same water')}
-        ${b('quality', `Graphics: ${this.auto ? `Auto (${QUALITY[this.quality].label})` : QUALITY[this.quality].label}`, this.graphicsNote())}
-        ${b('fps', `FPS counter: ${this.fpsOn ? 'on' : 'off'}`)}
+        ${b('settings', 'Settings', `graphics: ${this.auto ? `Auto, now ${QUALITY[this.quality].label}` : QUALITY[this.quality].label}`)}
         ${b('controls', 'Controls & customise', `${p.device === 'cpu' ? '' : 'see your layout, re-bind buttons and keys'}`)}
         ${b('mute', this.sound.muted ? 'Sound: off' : 'Sound: on')}
       </div>
@@ -544,10 +601,25 @@ class App {
     on('restart', () => this.start({ ...this.cfg, opening: false }));
     on('quit', () => this.toMenu());
     on('exit', () => this.quitGame());
-    on('quality', () => { const O = ['auto', ...QUALITY_ORDER]; this.chooseQuality(O[(O.indexOf(this.auto ? 'auto' : this.quality) + 1) % O.length]); this.openPause(pi); this.navTo('quality'); });
-    on('fps', () => { this.showFps(!this.fpsOn); this.openPause(pi); this.navTo('fps'); });
+    on('settings', () => this.openSettings(pi, () => { this.openPause(pi); this.navTo('settings'); }));
     on('mute', () => { this.sound.setMuted(!this.sound.muted); this.openPause(pi); });
     on('controls', () => { const d = this.devices[pi]; this.openControls(d === 'cpu' ? 'kbA' : d, pi, () => this.openPause(pi)); });
+  }
+
+  // ------------------------------------------------------------------ settings screen: graphics, FPS counter, sound
+  openSettingsFromMenu() {
+    const back = this.menu.screen || 'title'; this.menu.hide();
+    this.openSettings(-1, () => { this.closeOverlay(); this.menu.show(back); });
+  }
+  openSettings(owner, back, focus = null) {
+    const o = this.overlay(settingsHTML({ choice: this.auto ? 'auto' : this.quality, now: this.graphicsNote(), fps: this.fpsOn, guide: this.guideOn, sound: !this.sound.muted, card: this.card }), { owner, onBack: back }), again = (a) => this.openSettings(owner, back, a);
+    o.classList.add('settings-ov');
+    o.querySelectorAll('[data-q]').forEach((el) => (el.onclick = () => { this.chooseQuality(el.dataset.q).then(() => { if (this.ov?.classList.contains('settings-ov')) this.openSettings(owner, back, `q-${el.dataset.q}`); }); again(`q-${el.dataset.q}`); }));
+    o.querySelector('[data-a=fps]').onclick = () => { this.showFps(!this.fpsOn); again('fps'); };
+    o.querySelector('[data-a=guide]').onclick = () => { this.showGuide(!this.guideOn); again('guide'); };
+    o.querySelector('[data-a=mute]').onclick = () => { this.sound.ensure(); this.sound.setMuted(!this.sound.muted); again('mute'); };
+    o.querySelector('[data-a=back]').onclick = () => back();
+    this.navTo(focus ?? `q-${this.auto ? 'auto' : this.quality}`);
   }
 
   // ------------------------------------------------------------------ controls screen
@@ -621,7 +693,7 @@ class App {
   }
 
   resume() {
-    this.paused = false;
+    this.paused = false; this.showGuide(); // the buttons may have been changed
     this.closeOverlay();
     // forget buttons pressed in the menu so they don't fire a game action
     this.input.pressed.clear();
@@ -683,7 +755,7 @@ class App {
     try { window.close(); } catch { /* not allowed here */ }
   }
   comeBack() {
-    this.closeOverlay(); this.sound.setMuted(this.wasMuted); this.state = 'menu'; this.menuScene(); this.last = performance.now(); this.menu.show('title');
+    this.closeOverlay(); this.sound.setMuted(this.wasMuted); this.state = 'menu'; this.menuScene(); this.menu.show('title');
   }
 
   // people's runs of this match marked in the list; a match of CPUs only shows the CPU list
@@ -703,19 +775,24 @@ class App {
 
   // ------------------------------------------------------------------ per frame
   frame(t) {
-    const now = t ?? performance.now(); // the screen's own time stamp: steadier than the clock
-    const dt = Math.max(0, Math.min(0.1, (now - this.last) / 1000));
-    this.last = now;
-    if (this.state === 'loading') return;
+    const G = this.gov, now = t ?? performance.now(); // the screen's own time stamp: steadier than the clock
+    if (this.state === 'loading' || this.busy) { G.quiet = true; G.tick(now); G.last = 0; return; }
+    if (this.state === 'menu' && !this.ready) { G.quiet = true; G.tick(now); G.last = 0; this.navPoll(); this.menu.poll(); this.input.endFrame(); return; }
+    G.quiet = false; const dt = G.tick(now); if (!dt) return; // this refresh is left out: the pictures come evenly
+    const t0 = performance.now();
     this.navPoll();
     if (this.state === 'off') { this.input.endFrame(); return; }
     if (this.ctrl && this.ctrl.device.startsWith('pad') && this.ov) highlightPad(this.ov, this.input.pad(this.ctrl.device));
-    if (this.hud && this.devices) this.devices.forEach((d, i) => { if (d.startsWith('pad')) this.hud.highlightCard(i, (el) => highlightPad(el, this.input.pad(d))); });
+    if (this.hud && this.devices) this.devices.forEach((d, i) => { if (d.startsWith('pad')) { const p = this.input.pad(d); this.hud.highlightCard(i, (el) => highlightPad(el, p)); const el = this.hud.panels[i].guide; if (el) highlightGuide(el, p); } });
+    this.watch.read((ms) => G.measured(ms));
+    this.watch.start();
     if (this.state === 'game' && this.game) this.gameFrame(dt);
-    else { this.menu.poll(); this.menuFrame(dt); }
+    else { this.menu.poll(); if (this.menuBots) this.menuFrame(dt); }
+    this.watch.stop();
     this.input.endFrame();
     if (this.state === 'menu') { const j = this.thumbJobs?.shift(); if (j) j(); else upload(this.renderer); }
-    const ms = now - (this.lastRaw ?? now); this.lastRaw = now; this.countFrame(ms); this.autoScale(ms);
+    if (AUTO && !document.hidden) G.hold(performance.now() - t0);
+    this.countFrame(G.gap);
   }
 
   menuFrame(dt) {
@@ -735,24 +812,39 @@ class App {
     this.bubbles.update(dt, t);
     this.surface.simulate(this.renderer, dt);
     this.splash.update(dt);
-    const c = this.menuCam, tall = this.W < this.H * 1.15, lobby = this.menu.screen !== 'title', far = tall ? 1.75 : 1;
+    const c = this.aimMenu(t);
+    this.renderer.shadowMap.needsUpdate = true;
+    this.pipe.scale = this.menu.screen === 'title' || this.ov ? this.gov.k : Math.min(this.gov.k, 0.5); // behind the lobby's frosted glass nobody sees the points
+    this.pipe.render(this.world, c, { x: 0, y: 0, w: this.W, h: this.H }, t);
+    this.sound.update?.(dt, { underwater: true, depth: 1.5, paused: false, vehicles: [] });
+  }
+  aimMenu(t) {
+    const c = this.menuCam, tall = this.W < this.H * 1.15, far = tall ? 1.75 : 1;
     const v = this.menuBots[0].p;
     c.position.set(v[0] - 0.79 * far + Math.sin(t * 0.17) * 0.014, v[1] - 0.19 + Math.sin(t * 0.23 + 1) * 0.01, v[2] + 1.16 * far);
     c.lookAt(v[0], v[1] + 0.03, v[2]);
     c.aspect = this.W / this.H;
     c.setViewOffset(this.W, this.H, tall ? 0 : -0.2 * this.W, tall ? 0.16 * this.H : -0.02 * this.H, this.W, this.H);
-    void lobby;
-    this.renderer.shadowMap.needsUpdate = true;
-    this.pipe.render(this.world, c, { x: 0, y: 0, w: this.W, h: this.H }, t);
-    this.sound.update?.(dt, { underwater: true, depth: 1.5, paused: false, vehicles: [] });
+    return c;
   }
 
+  // A controller that belongs to nobody and is being used: it goes to the player whose own one is gone, else to the
+  // first player on a keyboard, who can go on using the keys as well.
+  adoptPads() {
+    const live = this.input.pads(), on = (d) => live.some((p) => `pad${p.index}` === d), here = (k) => !this.game.players[k].left;
+    for (const p of live) {
+      const d = `pad${p.index}`; if (this.devices.includes(d) || !this.input.touched(p.index)) continue;
+      let i = this.devices.findIndex((x, k) => x.startsWith('pad') && !on(x) && here(k)); if (i < 0) i = this.devices.findIndex((x, k) => x.startsWith('kb') && here(k)); if (i < 0) continue;
+      if (this.devices[i].startsWith('kb')) this.keys[i] = this.devices[i];
+      this.devices[i] = d; this.input.read(d); this.hud?.toast(i, `${padName(p)} flies ${this.game.players[i].name} now`, 0, 'info'); if (!this.paused) this.hud?.showCard(i, quickCardHTML(d, p), 7); this.showGuide();
+    }
+  }
   handleInput() {
     const g = this.game;
     g.players.forEach((p, i) => {
       const dev = this.devices[i];
       if (dev === 'cpu' || p.left) return;
-      const r = this.input.read(dev);
+      const r = this.input.read(dev); if (this.keys[i]) { const q = this.input.read(this.keys[i]); for (const a in q.axes) if (Math.abs(q.axes[a]) > Math.abs(r.axes[a])) r.axes[a] = q.axes[a]; r.actions.push(...q.actions); }
       Object.assign(p.veh.input, r.axes);
       for (const a of r.actions) {
         if (a === 'camera') this.cams[i] = CAMS[(CAMS.indexOf(this.cams[i]) + 1) % CAMS.length];
@@ -770,7 +862,7 @@ class App {
 
   gameFrame(dt) {
     if (this.opening) { this.openingFrame(dt); return; }
-    const g = this.game;
+    const g = this.game; this.adoptPads();
     if (!this.paused && !g.over) {
       this.handleInput();
       this.acc += dt;
@@ -794,13 +886,14 @@ class App {
     this.clock = (this.clock || 0) + (this.paused ? 0 : dt); WATER.uT.value = this.clock;
     if (this.people && !this.paused) {
       const near = this.bots[this.viewPlayers[0]].m.group.position; this.people.state.focus.copy(near);
-      const live = this.liveNow(), under = this.views.every((v) => v.cam.position.y < -0.05); this.people.update(dt, under && !live);
-      if (live) this.captureHall(false);
+      const cams = (this.viewCams ??= []); cams.length = 0; for (const v of this.views) cams.push(v.cam);
+      const list = this.sides(cams); this.people.update(dt, !list.length && cams.every((c) => c.position.y < -0.05)); // nobody can see the deck: it can wait
+      if (list.length) this.captureHall(list);
     }
     this.splash.update(this.paused ? 0 : dt);
     this.surface.simulate(this.renderer, this.paused ? 0 : dt);
     this.hud.update(dt);
-    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.shadowMap.needsUpdate = true; this.pipe.scale = this.gov.k;
     for (const v of this.views) this.renderView(v, dt);
     if (g.over && !this.overShown) { this.overShown = true; setTimeout(() => { if (this.game === g && this.state === 'game') this.showResults(); }, 2500); }
   }
