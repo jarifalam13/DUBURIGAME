@@ -1,0 +1,12 @@
+{
+  "name": "life-as-duburi-pool",
+  "version": "3.0.0",
+  "description": "Life as Duburi 3.0: Duburi 4.5 and Dubomini 2.0 in a swimming pool. No game engine, just JavaScript and WebGL2 (three.js).",
+  "main": "src/main.js",
+  "scripts": { "build": "node build.mjs", "test": "node --test tests/game.test.mjs tests/scores.test.mjs", "e2e": "node tests/e2e.mjs shots && node tests/controls-e2e.mjs shots" },
+  "author": "Team BRACU Duburi",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "dependencies": { "three": "0.170.0" },
+  "devDependencies": { "esbuild": "^0.25.12", "playwright-core": "^1.50.0" }
+}
