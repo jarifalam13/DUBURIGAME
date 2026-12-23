@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { Person, reach, kneel, grasp, loopPath } from './people.js';
 import { dry } from './hall.js';
+import { Figure } from './figures.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { crate, chair, bucket, coil, towel, clipboard, camera, place } from './props.js';
 
@@ -17,10 +18,15 @@ export function createPoolside(scene, L, bx, kit, light = false) {
   const all = [], team = [], walkers = [];
   const put = (id, o) => { const p = new Person(L, id, light ? { ...o, far: true } : o); g.add(p.g); all.push(p); return p; };
   // the team, a loose line behind the start wall
-  const line = [['p3', -2.25, 26.8, 'idleA'], ['p6', -1.35, 26.75, 'nod'], ['p4', 1.55, 26.55, 'talk'], ['p5', 2.35, 26.75, 'idleB'], ['p7', 3.1, 26.95, 'lookF'], ['p1', 3.95, 26.6, 'photo'], ['p2', -3.15, 26.7, 'look'], ['p5', -4.1, 26.9, 'breathe']];
-  line.forEach(([id, x, z, clip], i) => { const p = put(id, { at: [bx + x, DECK, z], yaw: PI - x * 0.09 + (i % 3 - 1) * 0.06, clip, size: 0.97 + (i % 4) * 0.02 }); p.lookK = clip === 'talk' ? 0.4 : 0.9; p.base = clip; team.push(p); });
-  // launch crew: on their knees at the edge, the vehicle in their hands
-  const crew = [put('p1', { at: [bx - 0.52, DECK, 25.3], yaw: PI - 0.42, clip: 'breathe', offset: 1 }), put('p3', { at: [bx + 0.52, DECK, 25.3], yaw: PI + 0.42, clip: 'breathe', offset: 3.1, size: 0.985 })];
+  // four of the six figures: they come walking in, stand here while the vehicle is lowered, and stroll about during the match
+  const figure = (id, o) => { const p = new Figure(L, id, o); g.add(p.g); all.push(p); return p; };
+  const line = [['f4', 3.35, 26.35, 'breathe', -0.45, 1, 8.7], ['f1', 2.25, 26.75, 'idleB', 0, 1, 9.3], ['f6', -1.75, 26.6, 'nod', 0, -1, 11.0], ['f2', -2.75, 26.85, 'idleA', 0.3, -1, 11.9]];
+  line.forEach(([id, x, z, clip, turned, from, there], i) => { const p = figure(id, { at: [bx + x, DECK, z], yaw: PI - x * 0.09 + turned, clip, offset: i * 1.7 }); p.lookK = 0.7; p.base = clip; p.gait = ['walkA', 'walkB', 'walkA', 'stroll'][i]; p.home = { x: bx + x, z, yaw: p.g.rotation.y, from, there }; team.push(p); });
+  // during the match each of them strolls to and fro on his own stretch behind the start wall
+  const stroll = () => team.forEach((p, i) => { const [a, b, t, z, r] = [[1.3, 4.3, 0.1, 26.58, 0.2], [5.9, 10.2, 0.6, 26.85, 0.3], [-4.7, -1.4, 0.55, 26.72, 0.24], [-10.8, -6.3, 0.05, 26.62, 0.2]][i]; p.route = loopPath([bx + a, z], [bx + b, z], DECK, { r, t, k: p.pace }); // clear of the stand, the chairs and the cases
+    p.lookK = 0.45; p.play(p.gait, 0.5, i); });
+  // launch crew: two more of them on their knees at the edge, the vehicle in their hands
+  const crew = [figure('f5', { at: [bx - 0.52, DECK, 25.3], yaw: PI - 0.42, clip: 'breathe', offset: 1 }), figure('f3', { at: [bx + 0.52, DECK, 25.3], yaw: PI + 0.42, clip: 'breathe', offset: 3.1 })];
   crew.forEach((p, i) => { p.lookK = 0.7; p.floor = DECK; p.kneelAt = new THREE.Vector3(bx + (i ? 0.50 : -0.50), 0, 25.13); p.bend = 0; p.pose = () => kneel(p, p.bend, i ? { spread: 0.16, sit: 0.16 } : {}); });
   // the judge behind them: clipboard on the left hand, pen in the right. signal 1 = right arm straight up
   const judge = put('p8', { at: [bx + 0.03, DECK, 26.08], yaw: PI, clip: 'check', offset: 3.4 }), pad = clipboard(dry), X = new THREE.Vector3(), F = new THREE.Vector3(), N = new THREE.Vector3(), T = new THREE.Vector3(), M = new THREE.Matrix4(), P = (n, v) => v.setFromMatrixPosition(judge.B[`Bip01_${n}`].matrixWorld);
@@ -37,8 +43,9 @@ export function createPoolside(scene, L, bx, kit, light = false) {
     pad.pen.position.copy(tmp); pad.pen.quaternion.setFromUnitVectors(tmp2.set(0, 1, 0), T);
   }
   // one of the team takes pictures: the camera is between his hands, its screen towards his face
-  const pics = team.find((p) => p.base === 'photo'), cam = camera(dry); g.add(cam);
+  const pics = team.find((p) => p.base === 'photo'), cam = camera(dry); if (pics) g.add(cam);
   function photo() {
+    if (!pics) return;
     const at = (n, v) => v.setFromMatrixPosition(pics.B[`Bip01_${n}`].matrixWorld); at('R_Finger1', tmp); at('L_Finger1', tmp2); const d = tmp.distanceTo(tmp2);
     tmp.lerp(tmp2, 0.5 * (1 - THREE.MathUtils.smoothstep(d, 0.18, 0.34))); at('Head', tmp2); tmp2.y += 0.06; cam.position.copy(tmp); cam.lookAt(tmp.multiplyScalar(2).sub(tmp2));
   }
@@ -84,8 +91,8 @@ export function createPoolside(scene, L, bx, kit, light = false) {
   }
   return {
     // a good run: the team claps, the judge writes it down
-    cheer() { judge.play('note', 0.6, 3.4); setTimeout(() => judge.play('check', 0.7, 3.4), 4300); team.forEach((p, i) => { if (p === pics) return; p.play(p.female ? 'clapF' : i % 3 ? 'clap' : 'cheer', 0.4, i * 0.7); p.smile = 1; setTimeout(() => { p.play(p.base, 0.8, i); p.smile = 0; }, 4200 + i * 180); }); },
-    group: g, all, team, crew, walkers, swim, judge, state: S,
+    cheer() { judge.play('note', 0.6, 3.4); setTimeout(() => judge.play('check', 0.7, 3.4), 4300); team.forEach((p, i) => { if (p === pics) return; p.play(p.female ? 'clapF' : 'clap', 0.4, i * 0.7); p.smile = 1; setTimeout(() => { p.play(p.route ? p.gait : p.base, 0.8, i); p.smile = 0; }, 4200 + i * 180); }); },
+    group: g, all, team, crew, stroll, walkers, swim, judge, state: S,
     // Seen from under water only the swimmer is there; the others are in the live picture on the surface.
     below(on) { if (S.below === on) return; S.below = on; for (const o of g.children) if (o !== swim.g && o !== swim.mask) o.visible = !on; },
     // calm: nobody can see the deck in this frame, so only the swimmer moves; the others catch up later
@@ -95,8 +102,7 @@ export function createPoolside(scene, L, bx, kit, light = false) {
       S.t += own; if (S.rest !== null) S.bend += (S.rest - S.bend) * Math.min(1, dt * 1.5);
       const t = S.t;
       crew.forEach((c, i) => (c.bend = S.bend * (i ? 0.95 : 1) + 0.02 * Math.sin(t * 1.3 + i * 2)));
-      { const w = Math.floor(t / 3.7) % 3; [2, 1, 4].forEach((i, k) => (team[i].talk = k === w ? 0.8 : 0)); }
-      for (const p of all) { p.look = p.eyes || S.focus; p.update(p === swim ? own : dt); }
+            for (const p of all) { p.look = p.eyes || S.focus; p.update(p === swim ? own : dt); }
       judgeHands(); photo();
       treadWater();
       // hands on the frame; after the release they draw back and rest on the knees
@@ -110,6 +116,7 @@ export function createPoolside(scene, L, bx, kit, light = false) {
           }
 if (S.hold < 1) { const r = c.kneelAt, g = tmp.set(r.x + (h === 'L' ? -1 : 1) * 0.21, DECK + 0.055, 25.03); reach(c.B, h, g, 1 - S.hold); grasp(c.B, h, g.add(tmp2.set(0, -0.03, -0.2)), 0.15, 1 - S.hold); }
         });
+        c.follow?.(0);
       });
     },
     dispose() { scene.remove(g); for (const p of all) p.dispose(); g.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh) o.geometry.dispose(); }); pad.dispose(); cam.dispose(); swim.mask.traverse((o) => o.material?.dispose()); },

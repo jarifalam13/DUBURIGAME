@@ -40,7 +40,7 @@ export class Opening {
     this.t = 0; this.cam = new THREE.PerspectiveCamera(36, 1, 0.05, 120); this.done = false; this.fired = {}; this.tune = null; this.wait = 0; this.at = new THREE.Vector3(); this.far = new THREE.Vector3(); this.near = new THREE.Vector3();
     this.qAir = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0)); // nose to the course
     const S = people.state; S.bot = bot; S.hold = 1; S.bend = 0; S.rest = null; S.dims = dims; this.shots = shots(bx);
-    people.walkers.push(people.judge); // his steps are heard too
+    people.walkers.push(people.judge, ...people.team); // their steps are heard too
   }
   static LENGTH = END;
   // The music leads, the picture follows: it runs a touch faster or slower to stay on
@@ -76,12 +76,11 @@ export class Opening {
     S.focus.copy(b.position);
     // ---- people
     S.hold = 1 - ease((t - HIT - 0.25) / 0.7);
-    this.judge(t);
+    this.judge(t); this.walkIn(t);
     this.once('hit', HIT, () => { this.splash.burst(b.position.x, b.position.z, 0.8, 0.31); this.sound.samples?.play('splashBig', { gain: 1 }); });
     this.once('hit2', HIT + 0.14, () => { this.splash.burst(b.position.x, b.position.z, 0.45, 0.42); for (let i = 0; i < 26; i++) this.bubbles.emit(bx + (Math.random() - 0.5) * 0.6, -0.14 - Math.random() * 0.22, z + (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.7, -0.9 * Math.random(), (Math.random() - 0.5) * 0.7, 14, 0.004 + 0.010 * Math.random() ** 2); });
     // the team lets go: arms up, fists, clapping
-    this.once('snap', TEAM, () => { P.team.find((p) => p.base === 'photo').play('photo', 0, 1.0); P.team.find((p) => p.base === 'look').play('breathe', 0); }); // the one who looks around: not now
-    this.once('joy', HIT + 0.35, () => { this.sound.samples?.play('applause', { gain: 0.65 }); P.team.forEach((p, i) => { if (p.base !== 'photo') p.play(p.female ? 'cheerF' : ['cheerC', 'clap', 'cheerB', 'clap', '', '', 'clap', 'cheerB'][i], 0.35, p.female ? 0.9 : i === 7 ? 0.4 : i * 0.2); }); });
+    this.once('joy', HIT + 0.35, () => { this.sound.samples?.play('applause', { gain: 0.65 }); P.team.forEach((p, i) => p.play(p.female ? 'cheerF' : 'clap', 0.35, p.female ? 0.9 : i * 0.37)); });
     this.once('dive', DIVE, () => this.sound.samples?.play('plunge', { gain: 0.9 }));
     if (t > HIT + 0.5 && t < 29 && Math.random() < dt * 60) this.bubbles.emit(b.position.x + (Math.random() - 0.5) * 0.5, b.position.y - 0.05, b.position.z + (Math.random() - 0.5) * 0.4, 0, 0, 0.3 * go, 2, 0.005);
     if (S.hold < 0.95 && t < HIT + 3 && Math.random() < 0.35) for (const c of P.crew) { const h = c.B.Bip01_R_Hand.matrixWorld.elements; this.splash.drip(h[12], h[13] - 0.08, h[14]); }
@@ -106,6 +105,14 @@ export class Opening {
     this.bot.position.set(x, t0 >= DIVE ? -0.12 : t0 >= HIT - 1 ? 0.2 : 0.85, t0 >= DIVE ? 24.3 : 24.7); this.bot.quaternion.copy(this.qAir);
     c.position.copy(V(p0)).lerp(V(p1), 0.5); this.at.copy(V(l0)).lerp(t0 === DIVE ? this.bot.position : V(l1), 0.5); if (o) { c.position.add(o); this.at.add(o); }
     c.fov = (f0 + f1) / 2; c.up.set(0, 1, 0); c.lookAt(this.at); c.updateProjectionMatrix(); return c;
+  }
+  // The team comes from both sides of the hall, everyone at his own pace, and stops at the edge.
+  walkIn(t) {
+    this.people.team.forEach((p, i) => {
+      const h = p.home, v = p.L.speed[p.gait] * p.pace, left = h.there - t; this.once(`come${i}`, 0, () => p.play(p.gait, 0, i * 0.6));
+      if (left > 0) { p.g.position.set(h.x + h.from * v * left, 0.3, h.z + 0.10 * Math.sin(left * 0.5)); p.g.rotation.y = (-h.from * Math.PI) / 2; p.lookK = 0.25; }
+      else { this.once(`there${i}`, h.there, () => p.play(p.base, 0.45, i)); const k = ease((t - h.there) / 0.8), a = (-h.from * Math.PI) / 2; let d = h.yaw - a; d = Math.atan2(Math.sin(d), Math.cos(d)); p.g.position.set(h.x, 0.3, h.z); p.g.rotation.y = a + d * k; p.lookK = 0.25 + 0.45 * k; }
+    });
   }
   // The judge: walks along the windows and up to the team reading his sheet, looks at
   // the vehicle, writes, nods; when it floats his arm goes up, and down: go.
@@ -138,8 +145,8 @@ export class Opening {
     if (this.done) return; this.done = true;
     if (this.t < END) this.tune?.stop(0.5); // skipped; otherwise the last chord rings on into the match
     const P = this.people, S = P.state, J = P.judge; S.hold = 0; S.bot = null; S.rest = 0.45;
-    P.walkers.pop(); P.team.forEach((p) => (p.eyes = null)); J.g.position.copy(J.home); J.g.rotation.y = Math.PI; J.signal = J.nod = 0; J.up = 0.2; J.lookK = 0.3; J.eyes = null; if (J.name !== 'check') J.play('check', 0.3, 3.4);
+    P.walkers.splice(P.walkers.indexOf(P.judge), 1 + P.team.length); P.team.forEach((p) => p.g.rotation.set(0, p.home.yaw, 0)); P.team.forEach((p) => (p.eyes = null)); J.g.position.copy(J.home); J.g.rotation.y = Math.PI; J.signal = J.nod = 0; J.up = 0.2; J.lookK = 0.3; J.eyes = null; if (J.name !== 'check') J.play('check', 0.3, 3.4);
     this.bot.position.copy(this.end.position); this.bot.quaternion.copy(this.end.quaternion);
-    setTimeout(() => this.people.team.forEach((p, i) => p.play(p.base, 0.8, i)), 2600);
+    setTimeout(() => P.stroll(), 1500);
   }
 }

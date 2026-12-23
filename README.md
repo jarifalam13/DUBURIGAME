@@ -102,7 +102,11 @@ The game is under the [GPL-3.0](LICENSE), like versions 1 and 2. It also contain
 * [three.js](https://github.com/mrdoob/three.js), MIT.
 * People and motion capture: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT
   ([licence text](assets/people/LICENSE-Microsoft-Rocketbox.md)). The jerseys, the judge's shirt and the
-  wetsuit were added here. The faces are the library's own characters, not members of the team.
+  wetsuit were added here. The faces of these people are the library's own characters.
+* Six people of the team (`assets/people/fig1` to `fig6`) are game figures supplied by the team. Their heads
+  and arms were made with Tencent Hunyuan3D-2 and stay under the Tencent Hunyuan 3D 2.0 Community License,
+  not the GPL; that licence does not cover the European Union, the United Kingdom and South Korea. Their
+  clothes are Rocketbox models, recoloured and cut to each figure's size.
 * The music was written for this game (`tools/make_music.py`). It is played with recordings from
   [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) and
   [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums), both CC0.

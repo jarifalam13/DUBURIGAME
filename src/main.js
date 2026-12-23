@@ -15,6 +15,7 @@ import { ARENA } from './sim/course.js';
 import { createPool, setupSunShadow } from './render/pool.js';
 import { createHall, HALL } from './render/hall.js';
 import { loadPeople, upload, progress } from './render/people.js';
+import { loadFigures } from './render/figures.js';
 import { imageTexture, loadPrints } from './render/art.js';
 import { createPoolside } from './render/poolside.js';
 import { createSplash } from './render/splash.js';
@@ -86,7 +87,7 @@ class App {
     this.fps = 60;
     this.compile(this.menuCam).then(async () => { if (this.state === 'menu') { this.warmUp(); await this.calibrate(); if (this.state === 'menu') this.titleSize = this.gov.k; } this.ready = true; });
     this.renderer.setAnimationLoop((t) => this.frame(t));
-    window.__duburi = this; this.loadPeople = () => loadPeople(this.pictureSize()); // handle for tests / debugging
+    window.__duburi = this; this.loadPeople = () => loadPeople(this.pictureSize()).then(loadFigures); // handle for tests / debugging
   }
 
   // ------------------------------------------------------------------ graphics level, drawing size and pace
@@ -353,7 +354,7 @@ class App {
     // let the note paint before the work begins
     requestAnimationFrame(() => setTimeout(async () => {
       const tick = setInterval(() => { const p = progress(); if (p < 1) note.textContent = `Filling the pool ${Math.round(p * 100)}%`; }, 150);
-      const L = await loadPeople(this.pictureSize()).catch((e) => { console.warn('people not loaded', e); return null; });
+      const L = await loadPeople(this.pictureSize()).then(loadFigures).catch((e) => { console.warn('people not loaded', e); return null; });
       clearInterval(tick); note.textContent = 'Switching on the lights'; await turn();
       this.begin(cfg, L); await turn(); await this.compile(this.views[0].cam); await turn(); this.warmUp(); await turn();
       note.textContent = 'Measuring the graphics card'; await this.calibrate();
@@ -398,7 +399,7 @@ class App {
     this.overShown = false;
     this.state = 'game';
     this.syncMeshes(1, 0);
-    if (this.people && cfg.opening) this.playOpening(bx);
+    if (this.people && cfg.opening) this.playOpening(bx); else this.people?.stroll();
   }
 
   playOpening(bx) {

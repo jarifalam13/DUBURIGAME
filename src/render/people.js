@@ -1,6 +1,6 @@
 // People around the pool: Microsoft Rocketbox avatars (MIT licence) wearing a
 // team jersey, moved by Rocketbox motion-capture clips. The faces belong to the
-// library's own characters, not to anybody on the team.
+// library's own characters. The six figures of the team are in figures.js.
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -33,7 +33,7 @@ const PACKED = `vec2 nu = vec2(vNormalMapUv.x, clamp(vNormalMapUv.y, .0015, .998
   mapN.z = sqrt(max(.02, 1. - dot(mapN.xy, mapN.xy))); mapN.xy *= normalScale; normal = normalize(tbn * mapN);`;
 
 // ------------------------------------------------------------------ files
-async function parse(src) {
+export async function parse(src) {
   const b = await bytes(src), packed = b[0] === 0x1f && b[1] === 0x8b; // some servers unpack .gz on the way
   const buf = packed ? await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b.slice().buffer;
   return new Promise((ok, no) => new GLTFLoader().parse(buf, '', ok, no));
@@ -47,8 +47,14 @@ async function tex(url, { srgb = false, grey = false, repeat = false } = {}) {
   const blob = new Blob([await bytes(url)], { type: 'image/webp' }), opt = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
   let img = await createImageBitmap(blob, opt);
   if (size && img.width > size) { const w = size, h = Math.round((img.height * size) / img.width); img.close(); img = await createImageBitmap(blob, { ...opt, resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }); }
-  const t = new THREE.Texture(img); t.flipY = false; t.premultiplyAlpha = false; t.anisotropy = 16; if (srgb) t.colorSpace = THREE.SRGBColorSpace; if (grey) t.format = THREE.RedFormat; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  const t = new THREE.Texture(img); t.flipY = false; t.premultiplyAlpha = false; t.anisotropy = globalThis.__aniso || 16; if (srgb) t.colorSpace = THREE.SRGBColorSpace; if (grey) t.format = THREE.RedFormat; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.onUpdate = () => { t.onUpdate = null; img.close(); }; t.needsUpdate = true; jobs.push(t); done++; return t;
+}
+/** A picture that came inside a model file: brought to the size of the level, sent to the card with the others, let go with them. */
+export async function adopt(L, t) {
+  if (L.pictures.includes(t)) return; L.pictures.push(t); const i = t.image;
+  if (size && i.width > size) { t.image = await createImageBitmap(i, { premultiplyAlpha: 'none', colorSpaceConversion: 'none', resizeWidth: size, resizeHeight: Math.max(1, Math.round((i.height * size) / i.width)), resizeQuality: 'high' }); i.close?.(); }
+  t.needsUpdate = true; jobs.push(t);
 }
 /** Send the next picture to the graphics card. Returns false when all are there. */
 export function upload(renderer, all = false) { do { const t = jobs.shift(); if (!t) return false; renderer.initTexture(t); } while (all); return jobs.length > 0; }
@@ -210,9 +216,8 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3
 // turn a bone in world space
 function turn(bone, q) { bone.getWorldQuaternion(_w); bone.parent.getWorldQuaternion(_p); bone.quaternion.copy(_p.invert().multiply(q).multiply(_w)); bone.updateMatrixWorld(true); }
 // two-bone reach: upper arm, forearm, hand -> a world point
-export function reach(B, side, target, amount = 1, pole = null) {
-  if (amount <= 0) return;
-  const U = B[`Bip01_${side}_UpperArm`], F = B[`Bip01_${side}_Forearm`], H = B[`Bip01_${side}_Hand`];
+export function reach(B, side, target, amount = 1, pole = null) { if (amount > 0) bend3(B[`Bip01_${side}_UpperArm`], B[`Bip01_${side}_Forearm`], B[`Bip01_${side}_Hand`], target, amount, pole); }
+export function bend3(U, F, H, target, amount = 1, pole = null) {
   _a.setFromMatrixPosition(U.matrixWorld); _b.setFromMatrixPosition(F.matrixWorld); _c.setFromMatrixPosition(H.matrixWorld);
   _t.copy(_c).lerp(target, amount);
   const l1 = _a.distanceTo(_b), l2 = _b.distanceTo(_c), d = Math.min(l1 + l2 - 0.004, Math.max(0.08, _a.distanceTo(_t)));
@@ -303,7 +308,7 @@ export class Person {
     if (this.clean) L.forEach((b, i) => b.quaternion.fromArray(P, i * 4));
     this.mix.update(dt);
     L.forEach((b, i) => b.quaternion.toArray(P, i * 4)); this.clean = true;
-    if (this.route) { // round and round a long, narrow loop: no turning on the spot
+    if (this.route && /walk|stroll/.test(this.name)) { // round and round a long, narrow loop: no turning on the spot
       const R = this.route, v = (this.L.speed[this.name] || 1.1) * (R.k || 1); R.s = (R.s + v * dt) % R.total;
       loopAt(R, R.s, this.g.position); loopAt(R, (R.s + 0.05) % R.total, _t); this.g.position.y = R.y; this.g.rotation.y = Math.atan2(_t.x - this.g.position.x, _t.z - this.g.position.z);
     }
