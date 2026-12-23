@@ -31,8 +31,9 @@ const SOFT = (skin) => `vec3 nW = inverseTransformDirection(normal, viewMatrix),
   float d1 = dot(nW, L1), d2 = nW.y;
   ${skin ? 'vec3 k1 = max(vec3(0.), (vec3(d1) + vec3(.52, .28, .20)) / vec3(1.52, 1.28, 1.20)), k2 = max(vec3(0.), (vec3(d2) + vec3(.75, .55, .48)) / vec3(1.75, 1.55, 1.48));' : 'vec3 k1 = vec3(max(0., d1 * .84 + .16)), k2 = vec3(max(0., d2 * .7 + .3));'}
   reflectedLight.directDiffuse += BRDF_Lambert(material.diffuseColor) * (uWin * far * k1 + uStrip * k2 + uPool * (.55 - .45 * nW.y) * exp(-max(max(abs(vDW.x) - 12.5, abs(vDW.z) - 25.), 0.) * .55 - max(vDW.y, 0.) * .30));
+  ${skin ? '// a film crew would hold a white board in front of a face: soft light from where one looks, less of it on fair skin\n  float lightSkin = smoothstep(.10, .38, dot(material.diffuseColor, vec3(.3, .6, .1)));\n  reflectedLight.directDiffuse = reflectedLight.directDiffuse * mix(1.25, .92, lightSkin) + BRDF_Lambert(material.diffuseColor) * (uAmb * 4.2 + uStrip * .5) * mix(1.05, .22, lightSkin) * vec3(1.06, 1., .95) * (.45 + .55 * max(dot(nW, vW), 0.));' : ''}
   vec3 h = normalize(L1 + vW); float fr = pow(1. - clamp(dot(nW, vW), 0., 1.), 4.), g = max(material.roughness, .12);
-  reflectedLight.directSpecular += uWin * far * (material.specularColor + (1. - material.specularColor) * fr * .35) * pow(max(dot(nW, h), 0.), 2. / (g * g * g + .004)) * (.22 / (g + .08)) * step(0., d1 + .3);`;
+  reflectedLight.directSpecular += uWin * far * (material.specularColor + (1. - material.specularColor) * fr * .35) * pow(max(dot(nW, h), 0.), 2. / (g * g * g + .004)) * (.22 / (g + .08)) * step(0., d1 + .3);${skin ? '\n  reflectedLight.directDiffuse /= 1. + reflectedLight.directDiffuse * .75; reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(.30)); // no glints in the small folds of a face, which are too fine for the shadow' : ''}`;
 
 /** Patch a standard material for the dry side: hall ambience and skylight sun. */
 export function dry(mat, glsl = {}) {

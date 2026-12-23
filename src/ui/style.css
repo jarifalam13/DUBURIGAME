@@ -226,7 +226,7 @@ table.board .gap td { border: 0; padding: 4px 0; color: var(--mut); }
 .pads { margin-top: 16px; font-size: 15px; color: var(--mut); } .pads.ok { color: var(--good); } .sheet .foot .pads { margin: 0; flex: none; max-width: 26em; }
 
 /* the small controls guide, right edge between the instruments and the map */
-.pp > .guide { right: 22px; top: calc(50% - 20px); translate: 0 -50%; display: grid; grid-template-columns: auto auto; gap: 2px 9px; font-size: 12.5px; line-height: 1.25; color: rgba(222, 234, 237, .82); pointer-events: none; }
+.pp > .guide { right: 22px; top: calc(50% - 20px); translate: 0 -50%; display: grid; grid-template-columns: auto auto; gap: 2px 9px; font-size: 12.5px; font-weight: 500; line-height: 1.25; color: #e8f1f3; pointer-events: none; background: rgba(4, 14, 19, .30); padding: 8px 10px; border-radius: 10px; margin-right: -10px; }
 .guide > div { display: contents; } .guide kbd { justify-self: end; border: 0; background: rgba(4, 14, 19, .42); padding: 2px 7px; font-size: 12px; text-shadow: none; } .guide i { font-style: normal; } .guide span { align-self: center; }
 .guide .on kbd { background: #fff; color: #0c1316; } .guide .on i { color: #0c1316 !important; } .guide .on span { color: #fff; }
 .pp.small .guide { font-size: 11px; right: 14px; gap: 1px 7px; } .pp.small .guide kbd { font-size: 10.5px; padding: 1px 5px; } .pp.tiny .guide { display: none; }

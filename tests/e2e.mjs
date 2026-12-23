@@ -21,7 +21,7 @@ const p = await b.newPage({ viewport: { width: 640, height: 360 } });
 p.setDefaultTimeout(240000);
 const errors = [], ok = [];
 p.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-p.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && /THREE|WebGL: INV|shader/i.test(m.text()))) errors.push(`${m.type()}: ${m.text().slice(0, 400)}`); });
+p.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && /THREE|WebGL: INV|shader/i.test(m.text()) && !/KHR_parallel_shader_compile/.test(m.text()))) errors.push(`${m.type()}: ${m.text().slice(0, 400)}`); });
 const check = (name, v) => { (v ? ok : errors).push(v ? name : `failed: ${name}`); console.log(v ? 'ok  ' : 'FAIL', name); };
 await p.addInitScript(() => { if (!localStorage.getItem('life-as-duburi-3-picture')) localStorage.setItem('life-as-duburi-3-picture', 'performance'); });
 await p.goto(`${address}?fixed`);

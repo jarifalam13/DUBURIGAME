@@ -235,7 +235,7 @@ export function createPipeline(renderer, quality) {
       const U = fxMat.uniforms, F = t.fx.use(even(w * t.f), even(h * t.f)), F2 = t.tmp.use(F.w, F.h), depth = P.rt.depthTexture;
       U.tDepth.value = depth; U.iproj.value.copy(camera.projectionMatrixInverse); U.cam.value.copy(camera.matrixWorld); U.eye.value.setFromMatrixPosition(camera.matrixWorld);
       U.tShadow.value = sun.shadow.map?.texture ?? null; U.shadowM.value.copy(sun.shadow.matrix); U.steps.value = Q.steps;
-      U.beamCol.value.setRGB(0.34, 0.78, 0.9).multiply(tmp.copy(sun.color).lerp(white, 0.45)).multiplyScalar(0.034 * look.sunI); U.beams.value = look.beams * (up ? 0 : 1); U.aoR.value = up ? 2.2 : 1;
+      U.beamCol.value.setRGB(0.34, 0.78, 0.9).multiply(tmp.copy(sun.color).lerp(white, 0.45)).multiplyScalar(0.034 * look.sunI); U.beams.value = look.beams * (up ? 0 : 1); U.aoR.value = up ? 1.6 : 1;
       U.scale.value = camera.projectionMatrix.elements[5] * 0.5 * F.h; U.res.value.set(F.w, F.h);
       const n = Math.min(world.lamps.length, MAX_LAMPS); U.nLamp.value = look.lamps > 0.02 && !up ? n : 0;
       for (let i = 0; i < n; i++) U.lamp.value[i].set(world.lamps[i].x, world.lamps[i].y, world.lamps[i].z, look.lamps);

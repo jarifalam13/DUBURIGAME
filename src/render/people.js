@@ -69,7 +69,7 @@ function refine(meshes, fine) {
     for (let i = 0; i < n; i++) {
       pos.push(A.position.getX(i), A.position.getY(i), A.position.getZ(i)); nor.push(A.normal.getX(i), A.normal.getY(i), A.normal.getZ(i)); uv.push(A.uv.getX(i), 1 - A.uv.getY(i));
       let e = 0; for (let k = 0; k < 4; k++) { const b = A.skinIndex.getComponent(i, k), w = A.skinWeight.getComponent(i, k); si.push(b); sw.push(w); if (w > 0.6 && eye.has(b)) e = 1; } ey.push(e);
-      if (fine) pull.push(weld.get(key(A.position, i)));
+      if (fine) { const w = weld.get(key(A.position, i)); pull.push(w[0] * A.normal.getX(i) + w[1] * A.normal.getY(i) + w[2] * A.normal.getZ(i) > 0.55 ? w : [0, 0, 0]); } // not in tight folds such as the corners of the mouth
     }
     let idx = ix;
     if (fine) {
@@ -109,6 +109,45 @@ function rebuild(g, fine) {
   for (const { material, geometry } of parts) { const m = new THREE.SkinnedMesh(geometry, material); m.name = 'body'; m.castShadow = m.receiveShadow = true; parent.add(m); m.bind(skeleton, bindMatrix); }
 }
 
+// ------------------------------------------------------------------ build
+// The library's bodies are broad: square shoulders, thick upper arms, a straight waist, short legs.
+// Here every bone gets another length (l) and the flesh around it another width (w, across) and
+// depth (d). The skin follows by its own weights, so the forms stay smooth.
+const BODY = {
+  m: { Spine: { l: 0.98, w: 0.925, d: 0.93 }, Spine1: { l: 0.97, w: 0.92, d: 0.94 }, Spine2: { l: 0.98, w: 0.935, d: 0.97 }, Pelvis: { w: 0.95, d: 0.95 }, Neck: { l: 1.06, w: 0.95, d: 0.96 }, Head: { l: 0.985, w: 0.965, d: 0.975 }, Clavicle: { l: 0.91, w: 0.91, d: 0.93 }, UpperArm: { l: 0.985, w: 0.86, d: 0.87 }, Forearm: { l: 0.975, w: 0.93, d: 0.93 }, Hand: { l: 0.97, w: 0.95, d: 0.95 }, Thigh: { l: 1.045, w: 0.94, d: 0.95 }, Calf: { l: 1.05, w: 0.92, d: 0.93 }, Foot: { w: 0.96 } },
+  f: { Spine: { l: 0.99, w: 0.90, d: 0.92 }, Spine1: { l: 0.98, w: 0.90, d: 0.93 }, Spine2: { l: 0.99, w: 0.95, d: 0.98 }, Pelvis: { w: 1.0, d: 0.98 }, Neck: { l: 1.06, w: 0.95, d: 0.95 }, Head: { l: 0.98, w: 0.96, d: 0.97 }, Clavicle: { l: 0.94, w: 0.93, d: 0.94 }, UpperArm: { l: 0.99, w: 0.88, d: 0.88 }, Forearm: { l: 0.98, w: 0.92, d: 0.92 }, Hand: { l: 0.97, w: 0.94, d: 0.94 }, Thigh: { l: 1.03, w: 0.97, d: 0.96 }, Calf: { l: 1.04, w: 0.95, d: 0.95 }, Foot: { w: 0.95 } },
+};
+const NEXT = { Spine1: 'Spine', Spine2: 'Spine1', Neck: 'Spine2', Head: 'Neck', UpperArm: 'Clavicle', Forearm: 'UpperArm', Hand: 'Forearm', Calf: 'Thigh', Foot: 'Calf' }; // whose length ends where this bone begins
+function build(g, kind) {
+  const list = []; g.traverse((o) => { if (o.isSkinnedMesh) list.push(o); }); const S = list[0].skeleton, K = BODY[kind], part = (b) => b.name.replace(/^Bip01_(?:[LR]_)?/, ''), at = new Map(S.bones.map((b, i) => [b, i]));
+  const old = S.boneInverses.map((m) => m.clone().invert()), now = [], M = [], N = [], T = new THREE.Matrix4(), rise = { stand: 0, sit: 0 };
+  const place = (b) => { // parents first
+    const i = at.get(b); if (now[i]) return now[i]; const k = K[NEXT[part(b)]]?.l ?? 1, finger = /Finger/.test(b.name), up = at.has(b.parent) ? at.get(b.parent) : -1;
+    if (k !== 1) { if (/_L_(Calf|Foot)$/.test(b.name)) { rise.stand += b.position.x * (k - 1); if (/Foot/.test(b.name)) rise.sit += b.position.x * (k - 1); } b.position.multiplyScalar(k); } else if (finger) b.position.multiplyScalar(K.Hand.l); else if (/_[LR]_Clavicle$/.test(b.name)) b.position.z *= K.Clavicle.l; else if (part(b) === 'Thigh') b.position.z *= K.Pelvis.w;
+    if (up < 0) return (now[i] = old[i].clone());
+    const local = T.copy(old[up]).invert().multiply(old[i]), e = local.elements; if (k !== 1) { e[12] *= k; e[13] *= k; e[14] *= k; } else if (finger) { e[12] *= K.Hand.l; e[13] *= K.Hand.l; e[14] *= K.Hand.l; } else if (/_[LR]_Clavicle$/.test(b.name)) e[14] *= K.Clavicle.l; else if (part(b) === 'Thigh') e[14] *= K.Pelvis.w;
+    const L = local.clone(); return (now[i] = place(b.parent).clone().multiply(L));
+  };
+  S.bones.forEach((b) => place(b));
+  S.bones.forEach((b, i) => {
+    const p = /Finger/.test(b.name) ? 'Hand' : /Eye|Jaw|Lip|lip|Mouth|Cheek|brow|Nose|Tongue|Masseter|Caninus/.test(b.name) ? 'Head' : part(b), k = K[p] || {}, face = p === 'Head' && part(b) !== 'Head';
+    const s = new THREE.Matrix4().makeScale(k.l ?? 1, k.d ?? 1, k.w ?? 1); // along, front to back, across
+    if (face) { const h = at.get(S.bones.find((q) => q.name === 'Bip01_Head')); M[i] = now[h].clone().multiply(s).multiply(old[h].clone().invert()); now[i] = M[i].clone().multiply(old[i]); for (const c of [0, 1, 2, 4, 5, 6, 8, 9, 10]) now[i].elements[c] = old[i].elements[c]; const q = now[at.get(b.parent)] || now[h]; b.position.setFromMatrixPosition(T.copy(q).invert().multiply(now[i])); } // the face keeps its bones on the skin
+    else M[i] = now[i].clone().multiply(s).multiply(old[i].clone().invert());
+    N[i] = new THREE.Matrix3().getNormalMatrix(M[i]);
+  });
+  const v = new THREE.Vector3(), n = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), t = new THREE.Vector3();
+  for (const o of list) {
+    const G = o.geometry, P = G.attributes.position, Q = G.attributes.normal, I = G.attributes.skinIndex, W = G.attributes.skinWeight;
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i); n.fromBufferAttribute(Q, i); a.set(0, 0, 0); b.set(0, 0, 0);
+      for (let c = 0; c < 4; c++) { const w = W.getComponent(i, c); if (!w) continue; const j = I.getComponent(i, c); a.addScaledVector(t.copy(v).applyMatrix4(M[j]), w); b.addScaledVector(t.copy(n).applyMatrix3(N[j]).normalize(), w); }
+      P.setXYZ(i, a.x, a.y, a.z); b.normalize(); Q.setXYZ(i, b.x, b.y, b.z);
+    }
+  }
+  S.boneInverses = now.map((m) => m.clone().invert()); return rise;
+}
+
 // The legs of one clip under the arms and head of another: walking while reading.
 // legs is a loop and goes round n times; the rest starts at second `from`.
 function join(legs, rest, from, n) {
@@ -146,8 +185,8 @@ export function loadPeople(maxSize = 0) {
         opacity: op ? dry(new THREE.MeshStandardMaterial({ map: op, alphaTest: 0.4, alphaToCoverage: true, roughness: 0.8, side: THREE.DoubleSide }), { key: 'hair', post: 'reflectedLight.directSpecular *= .12; reflectedLight.indirectSpecular *= .12; reflectedLight.directDiffuse *= .72; reflectedLight.indirectDiffuse *= .72;' }) : null,
       };
       g.traverse((o) => { if (o.isMesh) o.material = mats[o.material.name] || mats.body; });
-      const lo = clone(g); rebuild(lo, false); rebuild(g, true);
-      out.models[id] = { g, lo, mats };
+      const lo = clone(g), kind = FEMALE.has(id) ? 'f' : 'm'; rebuild(lo, false); rebuild(g, true); build(lo, kind);
+      out.models[id] = { g, lo, mats, rise: build(g, kind) };
     }
     for (const [id, from] of Object.entries(SAME)) {
       const b = out.models[from], g = clone(b.g), M = b.mats, under = { uniforms: WATER, post: UNDER }, pars = `uniform vec3 uDepthLoss;\n${GLSL_WATER}\n${GLSL_CAUSTIC}`;
@@ -158,7 +197,7 @@ export function loadPeople(maxSize = 0) {
         opacity: M.opacity,
       };
       g.traverse((o) => { if (o.isMesh) o.material = o.material === M.head ? mats.head : o.material === M.opacity ? mats.opacity : mats.body; });
-      out.models[id] = { g, lo: g, mats };
+      out.models[id] = { g, lo: g, mats, rise: b.rise };
     }
     return out;
   })().catch((e) => { lib = null; throw e; }));
@@ -225,7 +264,7 @@ export class Person {
   constructor(L, id, { at = [0, 0, 0], yaw = 0, clip = 'idleA', size = 1, offset = Math.random() * 6, far = false } = {}) {
     this.L = L; this.id = id; this.female = FEMALE.has(id);
     this.g = new THREE.Group(); this.g.position.set(...at); this.g.rotation.y = yaw;
-    const m = clone(far ? L.models[id].lo : L.models[id].g); m.scale.setScalar(0.01 * size); this.g.add(m);
+    const m = clone(far ? L.models[id].lo : L.models[id].g); m.scale.setScalar(0.01 * size * 0.985); this.g.add(m); this.m = m; this.rise = L.models[id].rise;
     m.traverse((o) => { if (o.isSkinnedMesh) { if (this.skeleton) o.skeleton = this.skeleton; else this.skeleton = o.skeleton; } }); // the copies each got their own
     this.B = {}; m.traverse((o) => { if (o.isBone) this.B[o.name] = o; });
     this.mix = new THREE.AnimationMixer(m); this.now = null; this.look = null; this.lookK = 0; this.talk = 0; this.smile = 0;
@@ -239,7 +278,8 @@ export class Person {
     const c = this.L.clips[name]; if (!c) return this;
     const a = this.mix.clipAction(c); a.reset(); a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat); a.clampWhenFinished = once; a.time = offset % c.duration; a.timeScale = speed; a.enabled = true; a.setEffectiveWeight(1); a.play();
     if (this.now && this.now !== a) { if (fade) a.crossFadeFrom(this.now, fade, false); else this.now.stop(); }
-    this.now = a; this.name = name; return this;
+    this.now = a; this.name = name; this.m.position.y = this.m.scale.y * (/^sit/.test(name) ? this.rise.sit : this.rise.stand); // longer legs: the hips are higher
+    return this;
   }
   // Blinking, small eye movements, speech and a smile, on the avatar's own face bones.
   // The motion clips leave those bones alone, so they are set from rest every frame.
@@ -252,7 +292,7 @@ export class Person {
     rt('MJaw', 0.15 * talk + 0.015 * sm);
     for (const [k, d] of [['L', 1], ['R', -1]]) {
       mv(`${k}EyeBlinkTop`, -0.80 * bl - 0.10 * sm - (this.id === 'p4' ? 0.17 : 0.03), 0.10 * bl, 0); mv(`${k}EyeBlinkBottom`, 0.16 * bl + 0.10 * sm, 0, 0); rt(`${k}Eye`, F.ey, F.ex);
-      mv(`${k}MouthCorner`, 0.34 * sm - 0.12 * talk, -0.22 * sm, d * (0.30 * sm + 0.16 * wide)); mv(`${k}Cheek`, 0.22 * sm, 0.12 * sm, d * 0.06 * sm); mv(`${k}OuterEyebrow`, 0.10 * sm + 0.12 * wide , 0, 0); mv(`${k}InnerEyebrow`, 0.14 * Math.max(0, wide), 0, 0);
+      mv(`${k}MouthCorner`, 0.24 * sm - 0.10 * talk, -0.10 * sm, d * (0.20 * sm + 0.12 * wide)); mv(`${k}Cheek`, 0.22 * sm, 0.12 * sm, d * 0.06 * sm); mv(`${k}OuterEyebrow`, 0.10 * sm + 0.12 * wide , 0, 0); mv(`${k}InnerEyebrow`, 0.14 * Math.max(0, wide), 0, 0);
     }
     for (const n of ['MJaw', 'LEye', 'REye', 'LEyeBlinkTop', 'REyeBlinkTop']) B[`Bip01_${n}`]?.updateMatrixWorld(true);
   }
@@ -268,6 +308,10 @@ export class Person {
       loopAt(R, R.s, this.g.position); loopAt(R, (R.s + 0.05) % R.total, _t); this.g.position.y = R.y; this.g.rotation.y = Math.atan2(_t.x - this.g.position.x, _t.z - this.g.position.z);
     }
     this.g.updateMatrixWorld(true);
+    if (/^(idle|breathe|nod|look|walk[ABF]|stroll)/.test(this.name) && !this.pose) { // shoulders at ease, arms by the body and not away from it
+      _ax.set(0, 0, 1).applyQuaternion(this.g.quaternion); const z = _c.copy(_ax);
+      for (const [s, k] of [['L', -1], ['R', 1]]) { turn(this.B[`Bip01_${s}_Clavicle`], _q.setFromAxisAngle(z, k * 0.050)); turn(this.B[`Bip01_${s}_UpperArm`], _q.setFromAxisAngle(z, k * 0.012)); }
+    }
     if (this.pose) this.pose();
     if (this.up > 0) for (const n of ['Neck', 'Head']) { const b = this.B[`Bip01_${n}`]; b.quaternion.slerp(this.upright[n], this.up); b.updateMatrixWorld(true); }
     if (this.look) { // eyes on the vehicle: neck and head share the turn
