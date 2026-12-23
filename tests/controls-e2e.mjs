@@ -25,7 +25,7 @@ await page.addInitScript(() => {
   window.__raf = 0;
   const raf = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (cb) => raf((t) => { window.__raf++; cb(t); });
-  localStorage.setItem('life-as-duburi-3-quality', 'low');
+  localStorage.setItem('life-as-duburi-3-graphics', 'low');
 });
 const frames = async (n) => { const f0 = await page.evaluate(() => window.__raf); await page.waitForFunction((f) => window.__raf >= f, f0 + n, { polling: 50 }); };
 const press = async (i) => { await page.evaluate((i) => { window.__pad.buttons[i].pressed = true; window.__pad.buttons[i].value = 1; }, i); await frames(3); await page.evaluate((i) => { window.__pad.buttons[i].pressed = false; window.__pad.buttons[i].value = 0; }, i); await frames(3); };

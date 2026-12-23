@@ -124,7 +124,7 @@ export function createPool(scene, look, { arena, logoTexture }) {
 
   // lane ropes along both sides: discs on a steel cable
   const RX = W / 2 - 1.25, n = Math.floor(L / 0.11);
-  const disc = new THREE.LatheGeometry([[0.012, -0.045], [0.05, -0.045], [0.073, -0.03], [0.075, 0], [0.073, 0.03], [0.05, 0.045], [0.012, 0.045]].map((p) => new THREE.Vector2(...p)), 20).rotateX(PI / 2);
+  const disc = new THREE.LatheGeometry([[0.012, -0.045], [0.056, -0.043], [0.075, -0.018], [0.075, 0.018], [0.056, 0.043], [0.012, 0.045]].map((p) => new THREE.Vector2(...p)), 14).rotateX(PI / 2);
   const ropeMat = gloss(0xffffff, { roughness: 0.35 });
   const ropes = new THREE.InstancedMesh(disc, ropeMat, n * 2), m4 = new THREE.Matrix4(), col = new THREE.Color();
   for (let r = 0; r < 2; r++) for (let i = 0; i < n; i++) {

@@ -70,8 +70,16 @@ function lastLine() {
   return `<p class="last-line">Last run ${n(l)} by ${esc(l.name)}${b.id === l.id ? ', the best so far' : `. Best ${n(b)} by ${esc(b.name)}`}</p>`;
 }
 
+// a browser that draws without the real graphics card is the usual reason for a slow game: say so, and how to change it
+function cardNote(c) {
+  if (c?.kind === 'software') return '<p class="gpu-note"><b>The game will be very slow: this browser is not using a graphics card.</b> In the browser, open Settings, System, switch on graphics acceleration (hardware acceleration), and restart it.</p>';
+  if (c?.kind === 'small') return `<p class="gpu-note">This browser draws with ${esc(c.name)}, the graphics built into the processor. If this computer also has a separate graphics card: Windows Settings, System, Display, Graphics, choose this browser, High performance, then restart the browser.</p>`;
+  return '';
+}
+
 export class Menu {
-  constructor(root, { thumb, onStart, sound, input, onControls, onQuit }) {
+  constructor(root, { thumb, onStart, sound, input, card, onControls, onQuit }) {
+    this.card = card;
     this.onQuit = onQuit;
     this.onControls = onControls;
     this.root = root;
@@ -105,7 +113,7 @@ export class Menu {
     s.innerHTML = `<span class="logo" role="img" aria-label="BRACU Duburi"></span>
       <h1>${GAME_NAME}</h1>
       <p class="lead">Take Duburi 4.5 and Dubomini 2.0 through a full RoboSub course in the pool. One to four players on one screen.</p>
-      <div class="title-btns"><button class="btn primary" data-a="play">Play</button><button class="btn" data-a="board">Leaderboard</button><button class="btn" data-a="controls">Controls</button><button class="btn" data-a="help">How to play</button><button class="btn" data-a="quit">Quit</button></div>`;
+      <div class="title-btns"><button class="btn primary" data-a="play">Play</button><button class="btn" data-a="board">Leaderboard</button><button class="btn" data-a="controls">Controls</button><button class="btn" data-a="help">How to play</button><button class="btn" data-a="quit">Quit</button></div>${cardNote(this.card)}`;
     s.querySelector('[data-a=quit]').onclick = () => { this.sfx('uiBack'); this.onQuit?.(); };
     s.querySelector('[data-a=board]').onclick = () => this.go('board');
     s.querySelector('[data-a=play]').onclick = () => this.go('setup');

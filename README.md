@@ -16,8 +16,9 @@ for the drawing.
 * **On the web:** in the repository's **Settings > Pages**, choose *Deploy from a branch*, branch
   `main`, folder `/docs`. The game is then at `https://<user>.github.io/<repository>/`.
 
-Hardware acceleration must be on in the browser. A dedicated graphics card is recommended for
-the Ultra and High levels.
+Graphics acceleration must be on in the browser (Chrome: Settings > System). On a laptop with two
+graphics cards, give the browser the fast one: Windows Settings > System > Display > Graphics >
+Chrome > High performance. The pause menu shows which card is in use.
 
 | | Left keyboard | Right keyboard | Gamepad (PS / Xbox) |
 |---|---|---|---|
@@ -50,8 +51,10 @@ menu, on the results and in the opening. Leaving a match keeps the points of the
 * **The leaderboard** saves every finished run (name, vehicle, points, time, date) in your browser and
   marks the last run. The last and the best score are also on the scoreboard in the hall. The list
   belongs to one browser on one computer. A forfeited run is not saved.
-* **Three times of day** and four graphics levels (pause menu). If the frame rate drops, the picture
-  is drawn at a lower resolution until it is smooth again.
+* **Three times of day.** Day, evening and night.
+* **Graphics** (pause menu): Auto, Ultra, High, Medium or Low. Every level aims at 60 FPS and draws at a
+  lower resolution while the computer is behind; Auto also changes the level. The FPS counter at the
+  bottom can be switched off.
 
 ![The crew hold the vehicle while the judge writes on his run sheet](screenshots/team.jpg)
 

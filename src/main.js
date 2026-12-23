@@ -27,7 +27,7 @@ import { createRov, createItem } from './render/rov.js';
 import { createCourse, ned } from './render/course3d.js';
 import { createBubbles } from './render/bubbles.js';
 import { createMotes } from './render/motes.js';
-import { LOOKS, QUALITY, QUALITY_ORDER, loadQuality, saveQuality } from './render/looks.js';
+import { LOOKS, QUALITY, QUALITY_ORDER, loadQuality, saveQuality, autoLevel, saveAutoLevel, graphicsCard } from './render/looks.js';
 import { HUD } from './ui/hud.js';
 import { Input, DEVICES, ACTIONS, KEY_AXES, getBindings, saveBindings, resetBindings } from './ui/input.js';
 import { controlsScreenHTML, highlightPad, quickCardHTML } from './ui/controls.js';
@@ -51,18 +51,21 @@ class App {
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'gl';
     root.appendChild(this.canvas);
-    this.quality = loadQuality();
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.card = graphicsCard(this.renderer.getContext());
+    { const q = loadQuality(); this.auto = q === 'auto'; this.quality = this.auto ? autoLevel(this.card) : q; }
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.setClearColor(0x040b0f, 1);
     this.ui = document.createElement('div');
     this.ui.className = 'ui';
     root.appendChild(this.ui);
+    this.fpsEl = document.createElement('div'); this.fpsEl.className = 'fps'; root.appendChild(this.fpsEl);
+    { let on = '1'; try { on = localStorage.getItem('life-as-duburi-3-fps') ?? '1'; } catch { /* ignore */ } this.fpsOn = on !== '0'; this.fpsEl.hidden = !this.fpsOn; }
     this.logoTexture = imageTexture('logo');
     this.input = new Input(window);
     this.sound = new Sound();
-    this.menu = new Menu(this.ui, { thumb: (bot, color) => this.thumb(bot, color), onStart: (cfg) => this.start(cfg), sound: this.sound, input: this.input, onControls: (dev) => this.openControlsFromMenu(dev), onQuit: () => this.quitGame() });
+    this.menu = new Menu(this.ui, { thumb: (bot, color) => this.thumb(bot, color), onStart: (cfg) => this.start(cfg), sound: this.sound, input: this.input, card: this.card, onControls: (dev) => this.openControlsFromMenu(dev), onQuit: () => this.quitGame() });
     // a controller plugged in: tell the player how to join / see its layout
     window.addEventListener('gamepadconnected', (e) => { if (this.state === 'menu') this.menu.flash(`Controller ${e.gamepad.index + 1} connected — press ✕ / A to join, Share / View for its layout`); });
     this.thumbs = new Map();
@@ -84,7 +87,7 @@ class App {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.pipe?.dispose();
     this.pipe = createPipeline(this.renderer, this.quality);
-    this.load = { avg: 0.016, n: 0 };
+    this.load = { w: [], sum: 0, skip: 8 };
     if (this.world) {
       setupSunShadow(this.renderer, this.pool.sun, q.shadow, this.arena);
       this.fillWater();
@@ -96,21 +99,40 @@ class App {
   // full-size pictures of the people on High and Ultra
   pictureSize() { return this.quality === 'ultra' || this.quality === 'high' ? 0 : 1024; }
 
-  // Keep it smooth: draw at a lower scale while the graphics card is behind,
-  // and go back up when there is room. If a step down brings nothing, the screen
-  // or the processor sets the pace: take it back and leave it alone.
-  autoScale(dt) {
-    const L = this.load, k = this.pipe.scale;
-    L.n++; L.avg += (Math.min(dt, 0.1) - L.avg) * 0.05;
-    if (!AUTO || document.hidden || L.hold || L.n < 60) return;
-    if (L.before) {
-      if (L.n < 100) return;
-      if (L.avg > L.before * 0.95) { this.pipe.setScale(L.from); L.miss = (L.miss || 0) + 1; L.hold = L.miss > 1; L.n = -900; }
-      L.before = 0; return;
-    }
-    if (L.avg > 0.0195 && k > 0.42) { L.before = L.avg; L.from = k; if (L.up > 0 && L.n < 900) L.cap = k * 0.95; L.up = 0; this.pipe.setScale(Math.max(0.42, k * 0.84)); L.n = 0; }
-    else if (L.avg < 0.0172 && k < (L.cap || 1) && L.n > 420) { this.pipe.setScale(Math.min(L.cap || 1, k * 1.1)); L.n = 0; L.up = 1; }
+  // Keep it at 60: watch how long pictures take, half a second at a time. Too slow:
+  // draw at a lower resolution, by as much as is missing; if the lowest one is not
+  // enough, Auto also goes a level down. With room to spare: back up. When a lower
+  // resolution brings nothing, the screen itself sets the pace (50 Hz, or the 30 of
+  // a battery saver): take it back and leave it alone.
+  autoScale(ms) {
+    const L = this.load, k = this.pipe.scale, MIN = 0.5;
+    if (!AUTO || document.hidden || !(ms > 0) || ms > 1500 || L.hold) return;
+    if (L.skip > 0) { L.skip--; return; }
+    L.w.push(ms); L.sum += ms; if (L.w.length < 10 || L.sum < 500) return;
+    const m = L.w.sort((a, b) => a - b)[L.w.length >> 1], sum = L.sum; L.w = []; L.sum = 0;
+    const set = (x) => { this.pipe.setScale(x); L.skip = 3; };
+    if (L.from && m > L.before * 0.96 && m < 30) { set(L.from); L.hold = true; return; }
+    L.from = 0;
+    if (m > 18.6) {
+      L.calm = 0; L.first ??= { m, k };
+      if (L.up) { L.cap = L.up; L.up = 0; set(L.cap); } // one step too far: back to where it was smooth
+      else if (k > MIN + 0.01) { L.before = m; L.from = k; set(Math.max(MIN, k * Math.min(0.92, Math.max(0.6, Math.sqrt(15.5 / m))))); }
+      else if (m > L.first.m * 0.94 && m < 36) { set(L.first.k); L.hold = true; }
+      else if (this.auto && this.quality !== 'low') { this.quality = QUALITY_ORDER[QUALITY_ORDER.indexOf(this.quality) + 1]; saveAutoLevel(this.card, this.quality); this.applyQuality(); }
+      else L.hold = true;
+    } else { L.up = 0; if (m < 17.4 && k < (L.cap || 1) - 0.005) { L.calm = (L.calm || 0) + sum; if (L.calm > 5000) { L.calm = 0; L.up = k; set(Math.min(L.cap || 1, k * 1.12)); } } }
   }
+
+  // "58 FPS" in the corner, twice a second
+  countFrame(ms) {
+    const F = (this.F ??= { n: 0, t: 0 }); if (ms > 1500) { F.n = F.t = 0; return; }
+    F.n++; F.t += ms; if (F.t < 500) return;
+    this.fps = (F.n * 1000) / F.t; F.n = F.t = 0; this.fpsEl.textContent = `${Math.round(this.fps)} FPS`;
+  }
+  showFps(on) { this.fpsOn = on; this.fpsEl.hidden = !on; try { localStorage.setItem('life-as-duburi-3-fps', on ? '1' : '0'); } catch { /* ignore */ } }
+  // what the pictures are drawn with, for the pause menu
+  graphicsNote() { const c = this.renderer.domElement, k = Math.min(QUALITY[this.quality].ss * this.pipe.scale, QUALITY[this.quality].maxW / c.width); return `${Math.round(this.fps)} FPS at ${Math.round(c.width * k)} × ${Math.round(c.height * k)}, drawn by ${esc(this.card.name)}`; }
+  chooseQuality(q) { saveQuality(q); this.auto = q === 'auto'; this.quality = this.auto ? autoLevel(this.card) : q; this.applyQuality(); }
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -143,7 +165,7 @@ class App {
     this.surface.uniforms.glow.value.copy(scene.fog.color); this.surface.uniforms.haze.value = look.haze; this.surface.uniforms.sunC.value.copy(this.pool.sun.color).multiplyScalar(look.sunI * 0.5);
     this.heads = [];
     this.world = { scene, surface: this.surface, sun: this.pool.sun, look, lamps: this.pool.lamps, heads: this.heads,
-      beforeView: (cam, h) => { const up = cam.position.y > 0; this.hall.root.visible = up; this.motes.points.visible = !up; if (this.people) this.people.group.visible = true; this.splash.uniforms.px.value = h * cam.projectionMatrix.elements[5] * 0.5; this.motes.aim(cam, h); this.bubbles.setViewportHeight(h); } };
+      beforeView: (cam, h) => { const up = cam.position.y > 0; this.hall.root.visible = up; this.motes.points.visible = !up; this.people?.below(!up); this.splash.uniforms.px.value = h * cam.projectionMatrix.elements[5] * 0.5; this.motes.aim(cam, h); this.bubbles.setViewportHeight(h); } };
     setupSunShadow(this.renderer, this.pool.sun, QUALITY[this.quality].shadow, arena);
     this.fillWater();
     this.captureHall(true);
@@ -154,7 +176,7 @@ class App {
   captureHall(all) {
     const r = this.renderer, out = [this.pool.root, this.surface.mesh, this.bubbles.points, this.motes.points, this.splash.points, this.course3d?.group, ...(this.bots || []).map((b) => b.m.group)].filter(Boolean);
     const vis = out.map((o) => o.visible), d = this.scene.fog.density, bg = this.scene.background, sc = r.getScissorTest(), hv = this.hall.root.visible, old = r.getRenderTarget();
-    out.forEach((o) => (o.visible = false)); this.hall.root.visible = true; this.scene.fog.density = 0; r.setScissorTest(false);
+    this.people?.below(false); out.forEach((o) => (o.visible = false)); this.hall.root.visible = true; this.scene.fog.density = 0; r.setScissorTest(false);
     if (all) {
       const au = r.shadowMap.autoUpdate; r.shadowMap.needsUpdate = true; void au;
       this.cubeCam.update(r, this.scene);
@@ -168,6 +190,8 @@ class App {
     }
     r.setRenderTarget(old); r.setScissorTest(sc); this.scene.background = bg; this.scene.fog.density = d; out.forEach((o, i) => (o.visible = vis[i])); this.hall.root.visible = hv;
   }
+  // is it time for the next side of the live picture on the surface?
+  liveNow() { const n = QUALITY[this.quality].live; return !!n && (this.tick = (this.tick || 0) + 1) % n === 0; }
   dressPeople() { if (this.people && this.dryEnv) this.people.group.traverse((o) => { if (o.material?.isMeshStandardMaterial && o.material.envMap !== this.dryEnv.texture) { o.material.envMap = this.dryEnv.texture; o.material.envMapIntensity = this.look.hall.env * 1.15; o.material.needsUpdate = true; } }); }
   // bubbles and specks follow the graphics level
   fillWater() {
@@ -295,7 +319,7 @@ class App {
     this.paused = false;
     this.overShown = false;
     this.last = performance.now();
-    this.load = { avg: 0.016, n: -40 };
+    this.load = { w: [], sum: 0, skip: 20 };
     this.state = 'game';
     this.syncMeshes(1, 0);
     if (this.people && cfg.opening) this.playOpening(bx);
@@ -347,7 +371,7 @@ class App {
     if (this.look.headlight) this.bots.forEach((b, i) => b.head?.aim(b.m.group, this.game.players[i].design.dims));
     this.people.update(dt); this.splash.update(dt); this.bubbles.update(dt, this.clock); this.surface.simulate(this.renderer, dt);
     c.aspect = this.W / this.H; c.updateProjectionMatrix();
-    if (c.position.y < 0 && QUALITY[this.quality].live && (this.tick = (this.tick || 0) + 1) % 2) this.captureHall(false);
+    if (c.position.y < 0 && this.liveNow()) this.captureHall(false);
     this.renderer.shadowMap.needsUpdate = true;
     this.pipe.render(this.world, c, { x: 0, y: 0, w: this.W, h: this.H }, this.clock);
     this.sound.update?.(dt, { underwater: c.position.y < 0, depth: 0.4, paused: false, music: true, vehicles: [{ n: this.bots[0].n0.map((q) => q.n), maxRpm: MAX_RPM, blades: 3, size: 't200', dist: 0.6, pan: 0 }] });
@@ -455,6 +479,7 @@ class App {
     n.items.forEach((b, k) => b.classList.toggle('focus', k === n.i));
     n.items[n.i].focus({ preventScroll: true });
   }
+  navTo(a) { const i = this.nav?.items.findIndex((x) => x.dataset.a === a); if (i >= 0) this.navFocus(i); }
   navMove(d) { if (this.nav) { this.navFocus(this.nav.i + d); this.sfx('uiMove'); } }
   navActivate() { const n = this.nav; if (n && n.items[n.i]) { this.sfx('uiSelect'); n.items[n.i].click(); } }
   navBack() { const n = this.nav; if (n && n.onBack) { this.sfx('uiBack'); n.onBack(); } }
@@ -503,7 +528,8 @@ class App {
         ${b('forfeit', 'Forfeit run', 'lose this run\'s points and start again from the dock', 'warn')}
         ${humans > 1 ? b('leave', 'Leave match', 'the others keep playing', 'warn') : ''}
         ${b('restart', 'Restart match', 'same players, same water')}
-        ${b('quality', `Graphics: ${QUALITY[this.quality].label}`, QUALITY[this.quality].note)}
+        ${b('quality', `Graphics: ${this.auto ? `Auto (${QUALITY[this.quality].label})` : QUALITY[this.quality].label}`, this.graphicsNote())}
+        ${b('fps', `FPS counter: ${this.fpsOn ? 'on' : 'off'}`)}
         ${b('controls', 'Controls & customise', `${p.device === 'cpu' ? '' : 'see your layout, re-bind buttons and keys'}`)}
         ${b('mute', this.sound.muted ? 'Sound: off' : 'Sound: on')}
       </div>
@@ -518,12 +544,8 @@ class App {
     on('restart', () => this.start({ ...this.cfg, opening: false }));
     on('quit', () => this.toMenu());
     on('exit', () => this.quitGame());
-    on('quality', () => {
-      this.quality = QUALITY_ORDER[(QUALITY_ORDER.indexOf(this.quality) + 1) % QUALITY_ORDER.length];
-      saveQuality(this.quality);
-      this.applyQuality();
-      this.openPause(pi);
-    });
+    on('quality', () => { const O = ['auto', ...QUALITY_ORDER]; this.chooseQuality(O[(O.indexOf(this.auto ? 'auto' : this.quality) + 1) % O.length]); this.openPause(pi); this.navTo('quality'); });
+    on('fps', () => { this.showFps(!this.fpsOn); this.openPause(pi); this.navTo('fps'); });
     on('mute', () => { this.sound.setMuted(!this.sound.muted); this.openPause(pi); });
     on('controls', () => { const d = this.devices[pi]; this.openControls(d === 'cpu' ? 'kbA' : d, pi, () => this.openPause(pi)); });
   }
@@ -684,7 +706,6 @@ class App {
     const now = t ?? performance.now(); // the screen's own time stamp: steadier than the clock
     const dt = Math.max(0, Math.min(0.1, (now - this.last) / 1000));
     this.last = now;
-    this.fps += (1 / Math.max(dt, 1e-3) - this.fps) * 0.05;
     if (this.state === 'loading') return;
     this.navPoll();
     if (this.state === 'off') { this.input.endFrame(); return; }
@@ -694,7 +715,7 @@ class App {
     else { this.menu.poll(); this.menuFrame(dt); }
     this.input.endFrame();
     if (this.state === 'menu') { const j = this.thumbJobs?.shift(); if (j) j(); else upload(this.renderer); }
-    this.autoScale((now - this.lastRaw || 16) / 1000); this.lastRaw = now;
+    const ms = now - (this.lastRaw ?? now); this.lastRaw = now; this.countFrame(ms); this.autoScale(ms);
   }
 
   menuFrame(dt) {
@@ -772,8 +793,9 @@ class App {
     this.course3d.update(g.time);
     this.clock = (this.clock || 0) + (this.paused ? 0 : dt); WATER.uT.value = this.clock;
     if (this.people && !this.paused) {
-      const near = this.bots[this.viewPlayers[0]].m.group.position; this.people.state.focus.copy(near); this.people.update(dt);
-      if (QUALITY[this.quality].live && (this.tick = (this.tick || 0) + 1) % 2) this.captureHall(false);
+      const near = this.bots[this.viewPlayers[0]].m.group.position; this.people.state.focus.copy(near);
+      const live = this.liveNow(), under = this.views.every((v) => v.cam.position.y < -0.05); this.people.update(dt, under && !live);
+      if (live) this.captureHall(false);
     }
     this.splash.update(this.paused ? 0 : dt);
     this.surface.simulate(this.renderer, this.paused ? 0 : dt);

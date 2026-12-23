@@ -19,12 +19,25 @@ export const LOOKS = {
 };
 
 export const QUALITY = {
-  ultra: { label: 'Ultra', note: '4K supersampling, every effect', ss: 1.5, maxW: 3840, msaa: 4, shadow: 8192, mirror: 0.75, mirrorMsaa: 4, live: true, steps: 64, ao: true, bubbles: 6000, motes: 9000 },
-  high: { label: 'High', note: 'native resolution, every effect', ss: 1, maxW: 2560, msaa: 4, shadow: 4096, mirror: 0.5, mirrorMsaa: 0, live: true, steps: 36, ao: true, bubbles: 4000, motes: 5000 },
+  ultra: { label: 'Ultra', note: 'sharper than the screen, up to 4K; for the fastest graphics cards', ss: 1.5, maxW: 3840, msaa: 4, shadow: 4096, mirror: 0.6, mirrorMsaa: 2, live: 2, steps: 44, ao: true, bubbles: 6000, motes: 9000 },
+  high: { label: 'High', note: 'native resolution, every effect', ss: 1, maxW: 2560, msaa: 4, shadow: 3072, mirror: 0.5, mirrorMsaa: 0, live: 4, steps: 28, ao: true, bubbles: 4000, motes: 5000 },
   medium: { label: 'Medium', note: 'lighter reflections and light shafts', ss: 0.85, maxW: 1920, msaa: 2, shadow: 2048, mirror: 0.35, mirrorMsaa: 0, steps: 20, ao: false, bubbles: 2000, motes: 2500 },
   low: { label: 'Low', note: 'for laptops', ss: 0.7, maxW: 1280, msaa: 0, shadow: 1024, mirror: 0, mirrorMsaa: 0, steps: 0, ao: false, bubbles: 900, motes: 900 },
 };
 export const QUALITY_ORDER = ['ultra', 'high', 'medium', 'low'];
-const STORE = 'life-as-duburi-3-quality';
-export function loadQuality() { try { const q = localStorage.getItem(STORE); if (QUALITY[q]) return q; } catch { /* storage unavailable */ } return 'ultra'; }
-export function saveQuality(q) { try { localStorage.setItem(STORE, q); } catch { /* ignore */ } }
+const STORE = 'life-as-duburi-3-graphics', LEVEL = 'life-as-duburi-3-graphics-auto';
+const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } }, write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
+/** What the player chose: 'auto' until they choose something else. */
+export function loadQuality() { const q = read(STORE); return QUALITY[q] ? q : 'auto'; }
+export function saveQuality(q) { write(STORE, q); }
+/** Where Auto begins: at the level it ended on last time with this card, else by the kind of card. */
+export function autoLevel(card) { const [name, q] = (read(LEVEL) || '').split('|'); return name === card.name && QUALITY[q] ? q : { software: 'low', small: 'medium' }[card.kind] || 'high'; }
+export function saveAutoLevel(card, q) { write(LEVEL, `${card.name}|${q}`); }
+
+/** The graphics card this browser draws with. kind: software (none at all), small (built into the processor) or big. */
+export function graphicsCard(gl) {
+  let s = ''; try { const e = gl.getExtension('WEBGL_debug_renderer_info'); s = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); } catch { /* hidden by the browser */ }
+  const m = /^ANGLE \([^,]*, (?:ANGLE Metal Renderer: )?(.*?)(?: \(0x[0-9a-f]+\))?(?: Direct3D.*| vs_.*|, .*|\))?$/i.exec(s), name = (m ? m[1] : s).replace(/\((R|TM)\)/gi, '').replace(/\/PCIe.*|\s+/g, (x) => (x[0] === '/' ? '' : ' ')).trim();
+  const kind = /swiftshader|llvmpipe|softpipe|basic render|software/i.test(s) ? 'software' : /intel(?!.*\barc\b)|\buhd\b|\biris\b|radeon ?(vega \d+ )?graphics|radeon \d{3}m\b|adreno|mali|powervr/i.test(name) ? 'small' : 'big';
+  return { name: name || 'unknown', kind };
+}

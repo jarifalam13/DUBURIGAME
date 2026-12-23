@@ -73,23 +73,31 @@ export function createPoolside(scene, L, bx, kit) {
     for (const [k, list] of sets) { const m = new THREE.Mesh(mergeGeometries(list, false), kit[k]); m.castShadow = m.receiveShadow = true; g.add(m); } }
 
   const S = { hold: 0, bend: 0.45, rest: null, bot: null, dims: [0.54, 0.66, 0.36], focus: new THREE.Vector3(bx, 0, 22), t: 0, excite: 0 };
+  function treadWater() {
+    const t = S.t;
+    const B = swim.B, k = t * 2.1; swim.g.position.y = -1.5 + Math.sin(t * 1.25) * 0.025;
+    B.Bip01_L_Thigh.rotateZ(0.22 + 0.30 * Math.sin(k)); B.Bip01_R_Thigh.rotateZ(0.22 - 0.30 * Math.sin(k)); B.Bip01_L_Calf.rotateZ(-0.45 - 0.35 * Math.sin(k + 0.9)); B.Bip01_R_Calf.rotateZ(-0.45 + 0.35 * Math.sin(k + 0.9));
+    swim.g.updateMatrixWorld(true);
+    reach(B, 'L', tmp.set(sx + 0.50, 0.33, 25.06), 1); reach(B, 'R', tmp.set(sx - 0.40, -0.10 + 0.05 * Math.sin(t * 1.7), 24.22 + 0.08 * Math.sin(t * 1.1)), 0.8);
+    { const h = B.Bip01_Head; h.updateMatrixWorld(true); tmp.setFromMatrixPosition(B.Bip01_LEye.matrixWorld).add(tmp2.setFromMatrixPosition(B.Bip01_REye.matrixWorld)).multiplyScalar(0.5); const q = new THREE.Quaternion(), hq = new THREE.Quaternion(); swim.rest ??= h.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(swim.g.quaternion.clone()); h.getWorldQuaternion(hq); q.copy(hq).multiply(swim.rest); swim.mask.quaternion.copy(q); swim.mask.position.copy(tmp).add(tmp2.set(0, 0, 0.012).applyQuaternion(q)); }
+  }
   return {
     // a good run: the team claps, the judge writes it down
     cheer() { judge.play('note', 0.6, 3.4); setTimeout(() => judge.play('check', 0.7, 3.4), 4300); team.forEach((p, i) => { if (p === pics) return; p.play(p.female ? 'clapF' : i % 3 ? 'clap' : 'cheer', 0.4, i * 0.7); p.smile = 1; setTimeout(() => { p.play(p.base, 0.8, i); p.smile = 0; }, 4200 + i * 180); }); },
     group: g, all, team, crew, walkers, swim, judge, state: S,
-    update(dt) {
-      S.t += dt; if (S.rest !== null) S.bend += (S.rest - S.bend) * Math.min(1, dt * 1.5);
+    // Seen from under water only the swimmer is there; the others are in the live picture on the surface.
+    below(on) { if (S.below === on) return; S.below = on; for (const o of g.children) if (o !== swim.g && o !== swim.mask) o.visible = !on; },
+    // calm: nobody can see the deck in this frame, so only the swimmer moves; the others catch up later
+    update(dt, calm = false) {
+      if (calm) { S.owed = (S.owed || 0) + dt; S.t += dt; swim.look = S.focus; swim.update(dt); treadWater(); return; }
+      const own = dt; dt += S.owed || 0; S.owed = 0;
+      S.t += own; if (S.rest !== null) S.bend += (S.rest - S.bend) * Math.min(1, dt * 1.5);
       const t = S.t;
       crew.forEach((c, i) => (c.bend = S.bend * (i ? 0.95 : 1) + 0.02 * Math.sin(t * 1.3 + i * 2)));
       { const w = Math.floor(t / 3.7) % 3; [2, 1, 4].forEach((i, k) => (team[i].talk = k === w ? 0.8 : 0)); }
-      for (const p of all) { p.look = p.eyes || S.focus; p.update(dt); }
+      for (const p of all) { p.look = p.eyes || S.focus; p.update(p === swim ? own : dt); }
       judgeHands(); photo();
-      // treading water
-      const B = swim.B, k = t * 2.1; swim.g.position.y = -1.5 + Math.sin(t * 1.25) * 0.025;
-      B.Bip01_L_Thigh.rotateZ(0.22 + 0.30 * Math.sin(k)); B.Bip01_R_Thigh.rotateZ(0.22 - 0.30 * Math.sin(k)); B.Bip01_L_Calf.rotateZ(-0.45 - 0.35 * Math.sin(k + 0.9)); B.Bip01_R_Calf.rotateZ(-0.45 + 0.35 * Math.sin(k + 0.9));
-      swim.g.updateMatrixWorld(true);
-      reach(B, 'L', tmp.set(sx + 0.50, 0.33, 25.06), 1); reach(B, 'R', tmp.set(sx - 0.40, -0.10 + 0.05 * Math.sin(t * 1.7), 24.22 + 0.08 * Math.sin(t * 1.1)), 0.8);
-      { const h = B.Bip01_Head; h.updateMatrixWorld(true); tmp.setFromMatrixPosition(B.Bip01_LEye.matrixWorld).add(tmp2.setFromMatrixPosition(B.Bip01_REye.matrixWorld)).multiplyScalar(0.5); const q = new THREE.Quaternion(), hq = new THREE.Quaternion(); swim.rest ??= h.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(swim.g.quaternion.clone()); h.getWorldQuaternion(hq); q.copy(hq).multiply(swim.rest); swim.mask.quaternion.copy(q); swim.mask.position.copy(tmp).add(tmp2.set(0, 0, 0.012).applyQuaternion(q)); }
+      treadWater();
       // hands on the frame; after the release they draw back and rest on the knees
       crew.forEach((c, i) => {
         const side = i ? 1 : -1, d = S.dims;

@@ -23,7 +23,7 @@ const errors = [], ok = [];
 p.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 p.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && /THREE|WebGL: INV|shader/i.test(m.text()))) errors.push(`${m.type()}: ${m.text().slice(0, 400)}`); });
 const check = (name, v) => { (v ? ok : errors).push(v ? name : `failed: ${name}`); console.log(v ? 'ok  ' : 'FAIL', name); };
-await p.addInitScript(() => { if (!localStorage.getItem('life-as-duburi-3-quality')) localStorage.setItem('life-as-duburi-3-quality', 'low'); });
+await p.addInitScript(() => { if (!localStorage.getItem('life-as-duburi-3-graphics')) localStorage.setItem('life-as-duburi-3-graphics', 'low'); });
 await p.goto(`${address}?fixed`);
 await p.waitForSelector('.title-screen');
 const g = (f, a) => p.evaluate(f, a);
@@ -61,7 +61,8 @@ check('torpedo and marker leave the vehicle', await g(() => { const r = window._
 await p.screenshot({ path: join(out, 'e2e-game.png') });
 await p.keyboard.press('Tab'); await p.waitForSelector('.pause-menu');
 check('pause menu opens', true);
-for (const q of ['ultra', 'high', 'medium', 'low']) { await p.click('[data-a=quality]'); await p.waitForTimeout(1500); check(`quality ${q}`, await g((x) => window.__duburi.quality === x, q)); }
+for (const q of ['auto', 'ultra', 'high', 'medium', 'low']) { await p.click('[data-a=quality]'); await p.waitForTimeout(1500); check(`quality ${q}`, await g((x) => (x === 'auto') === window.__duburi.auto && (x === 'auto' || window.__duburi.quality === x), q)); }
+check('FPS counter shows a number and can be switched off', await g(() => /^\d+ FPS$/.test(document.querySelector('.fps').textContent))); await p.click('[data-a=fps]'); check('FPS counter off', await g(() => document.querySelector('.fps').hidden)); await p.click('[data-a=fps]');
 await p.keyboard.press('Escape');
 await simWait(0.3);
 await p.click('[data-hb=quit]'); await p.click('[data-a=yes]'); await p.waitForSelector('.setup');

@@ -221,6 +221,9 @@ table.board .gap td { border: 0; padding: 4px 0; color: var(--mut); }
 .last-line { margin: 0 0 18px; color: var(--soft); font-variant-numeric: tabular-nums; } .last-line b { color: #fff; font-weight: 600; }
 @media (max-width: 860px) { table.board .wide { display: none; } .last-run { grid-template-columns: 1fr; } }
 .name-row { display: flex; align-items: baseline; gap: 10px; font-weight: 550; } .name-row input { font-weight: 400; }
+
+.fps { position: absolute; z-index: 40; left: 50%; bottom: 6px; transform: translateX(-50%); pointer-events: none; font: 600 13px/1 Archivo, system-ui, sans-serif; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .82); text-shadow: 0 1px 3px rgba(4, 14, 19, .9); } .fps[hidden] { display: none; }
+.gpu-note { margin-top: 18px; max-width: 62ch; font-size: 15px; line-height: 1.45; color: var(--soft); } .gpu-note b { color: #ffb547; font-weight: 600; }
 </style>
 </head>
 <body>
