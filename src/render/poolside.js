@@ -118,8 +118,8 @@ export function createPoolside(scene, L, bx, kit, light = false) {
         const side = i ? 1 : -1, d = S.dims;
         ['L', 'R'].forEach((h, j) => {
           const front = (j ^ i) ? -1 : 1; // the hand further out over the water holds the front
-          if (S.bot && S.hold > 0) { // wrist a palm's width off the frame, fingers over it
-            const g = tmp2.set(side * (d[1] / 2 - 0.10), d[2] * 0.16, front * -d[0] * 0.24 + 0.02).applyQuaternion(S.bot.quaternion).add(S.bot.position).clone(), w = new THREE.Vector3(side * 0.085, 0.055, 0.03).add(g);
+          if (S.bot && S.hold > 0) { // wrist a palm's width off the frame, fingers over it; the back one higher, over the thruster
+            const g = tmp2.set(side * (d[1] / 2 - 0.10), d[2] * 0.16, front * -d[0] * 0.24 + 0.02).applyQuaternion(S.bot.quaternion).add(S.bot.position).clone(), w = new THREE.Vector3(side * 0.085, front < 0 ? 0.090 : 0.055, 0.03).add(g);
             reach(c.B, h, w, S.hold); grasp(c.B, h, g, 1, S.hold);
           }
 if (S.hold < 1) { const r = c.kneelAt, g = tmp.set(r.x + (h === 'L' ? -1 : 1) * 0.21, DECK + 0.055, 25.03); reach(c.B, h, g, 1 - S.hold); grasp(c.B, h, g.add(tmp2.set(0, -0.03, -0.2)), 0.15, 1 - S.hold); }
