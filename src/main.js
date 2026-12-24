@@ -420,6 +420,7 @@ class App {
     this.input.pressed.clear(); this.devices.forEach((d) => { if (d.startsWith('pad')) this.input.read(d); });
     this.views.forEach((v) => { if (v !== this.views[0]) v.smooth = null; });
   }
+  courseCasters() { const l = []; this.course3d.group.traverse((o) => { if (o.isMesh && o.castShadow) l.push(o); }); return l; }
   openingFrame(dt) {
     const o = this.opening;
     const keys = [...this.input.pressed].some((k) => !/^(F\d|Alt|Meta|Control|Shift|CapsLock|PrintScreen|Audio|Media|Volume|ContextMenu)/.test(k)), pads = this.input.padPresses().length;
@@ -427,12 +428,13 @@ class App {
     const step = o.beat(dt), c = o.update(step); dt = Math.min(step, 0.1);
     this.clock = (this.clock || 0) + dt; WATER.uT.value = this.clock;
     this.bots.forEach((b, i) => b.m.update(dt, i ? null : { th: b.n0 ??= this.game.players[0].design.thrusters.map(() => ({ n: 0 })) }, b.state));
-    const spin = Math.max(0, Math.min(1, (o.t - 25) / 1.2)) * 0.45; this.bots[0].n0.forEach((q, k) => (q.n = spin * (k % 2 ? 1 : 0.6)));
+    this.bots[0].n0.forEach((q, k) => (q.n = o.spin[k % 8]));
     if (this.look.headlight) this.bots.forEach((b, i) => b.head?.aim(b.m.group, this.game.players[i].design.dims));
     this.people.update(dt); this.splash.update(dt); this.bubbles.update(dt, this.clock); this.surface.simulate(this.renderer, dt);
     c.aspect = this.W / this.H; c.updateProjectionMatrix();
     if (o.shot !== this.shot) { this.shot = o.shot; this.gov.cut(this.sizes?.shots[o.shot]); } // a cut: the size measured for this shot
     this.pipe.scale = this.gov.k; if (c.position.y < 0) { c.updateMatrixWorld(); this.captureHall(this.sides([c])); }
+    const under = c.position.y < 0; if (this.deepShade !== under) { this.deepShade = under; for (const m of this.casters ??= this.courseCasters()) m.castShadow = under; } // the course on the floor needs its shadows only when somebody is down there
     this.renderer.shadowMap.needsUpdate = true;
     this.pipe.render(this.world, c, { x: 0, y: 0, w: this.W, h: this.H }, this.clock);
     this.sound.update?.(dt, { underwater: c.position.y < 0, depth: 0.4, paused: false, music: true, vehicles: [{ n: this.bots[0].n0.map((q) => q.n), maxRpm: MAX_RPM, blades: 3, size: 't200', dist: 0.6, pan: 0 }] });
@@ -886,7 +888,7 @@ class App {
     this.syncMeshes(alpha, this.paused ? 0 : dt);
     this.effects(this.paused ? 0 : dt);
     this.audio(dt);
-    this.course3d.update(g.time);
+    this.course3d.update(g.time); this.course3d.swing(g.flaps, alpha);
     this.clock = (this.clock || 0) + (this.paused ? 0 : dt); WATER.uT.value = this.clock;
     if (this.people && !this.paused) {
       const near = this.bots[this.viewPlayers[0]].m.group.position; this.people.state.focus.copy(near);

@@ -122,7 +122,7 @@ function basketWall() {
 export function createCourse(course) {
   const root = new THREE.Group();
   root.name = 'course';
-  const floorY = -course.floor, pingerLights = [];
+  const floorY = -course.floor, pingerLights = [], boards = [];
   const pvc = mat('pvc', () => std(WHITE)), pvcRed = mat('pvcRed', () => std(RED, { emissive: 0x4a0602 })), foam = mat('foam', () => std(0x2b3134, { roughness: 0.62, clearcoat: 0 })), lead = mat('lead', () => std(0x3a4145, { roughness: 0.5, metalness: 0.4, clearcoat: 0 }));
   const HALF = 0.0135, ONE = 0.0185; // 1/2 in and 1 in PVC (a touch over nominal so they read at a distance)
   // coated dive weight that a mooring is tied to
@@ -149,9 +149,11 @@ export function createCourse(course) {
     // 2 in red divider, 24 in long
     const dv = box(0.0508, 0.61, 0.006, red); dv.position.set(0, yT - 0.305 - 0.02, 0); g.add(dv); fit(g, 0, yT, 0, r, 0.07, 'x');
     const animal = (s) => (s === G.sharkSide ? 'shark' : 'sawfish');
+    // each picture hangs in a group that turns about the top pipe (src/sim/flaps.js)
     for (const s of [-1, 1]) {
-      const im = imagePlane(animal(s), 0.305); im.position.set(s * 0.76, yT - 0.235, 0); g.add(im);
-      for (const k of [-1, 1]) { const c = cyl(0.002, 0.07, foam, 8); c.position.set(s * 0.76 + k * 0.12, yT - 0.05, 0); g.add(c); }
+      const h = new THREE.Group(), im = imagePlane(animal(s), 0.305); im.position.y = -0.235; h.add(im);
+      for (const k of [-1, 1]) { const c = cyl(0.002, 0.07, foam, 8); c.position.set(k * 0.12, -0.05, 0); h.add(c); const e = new THREE.Mesh(new THREE.TorusGeometry(r + 0.003, 0.0022, 8, 28).rotateY(Math.PI / 2), foam); e.position.set(k * 0.12, 0, 0); h.add(e); }
+      mergeByMaterial(h, new Set()); h.position.set(s * 0.76, yT, 0); g.add(h); boards.push(h);
     }
     root.add(g);
   }
@@ -278,6 +280,6 @@ export function createCourse(course) {
     root.add(g);
   }
 
-  mergeByMaterial(root, new Set(pingerLights.map((p) => p.led)));
-  return { group: root, update(time) { for (const p of pingerLights) p.led.visible = (time % p.period) / p.period < 0.08; } };
+  const own = new Set(pingerLights.map((p) => p.led)); for (const h of boards) h.traverse((o) => own.add(o)); mergeByMaterial(root, own);
+  return { group: root, /** The pictures in the gate, between two steps of the simulation. */ swing(flaps, k) { flaps.forEach((f, i) => { boards[i].rotation.x = f.prev + (f.a - f.prev) * k; }); }, update(time) { for (const p of pingerLights) p.led.visible = (time % p.period) / p.period < 0.08; } };
 }

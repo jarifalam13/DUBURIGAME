@@ -37,6 +37,7 @@ export const BOTS = {
     dampQuad: [130, 165, 230, 2.4, 2.4, 2.4],
     thrusters: eight({ lift: [2.76, -0.42, 2.18], drive: [1.9, -0.86, 1.76], cy: -1.1, ang: (sx, sz) => sx * sz * (-Math.PI / 4.4) + (sz < 0 ? Math.PI : 0) }),
     spheres: [[0.1, 0, 0, 0.2], [-0.1, 0, 0, 0.2]],
+    hull: [[0, 0, 0, 0.245, 0.215, 0.172], [0, 0, -0.045, 0.275, 0.332, 0.085]], // boxes: middle, half sizes. The frame up to its hooks; the thrusters
     gripper: [0.0, 0, 0.183], marker: [-0.11, -0.078, 0.12],
     torpedo: [0.2, 0, 0.088], torpedoTubes: [[0.2, 0.054, 0.088], [0.2, -0.054, 0.088]],
   },
@@ -53,6 +54,7 @@ export const BOTS = {
     dampQuad: [78, 112, 160, 1.1, 1.3, 1.3],
     thrusters: eight({ lift: [1.88, -0.35, 0.85], drive: [1.88, -0.52, 2.75], cy: -0.8, driveFirst: true, ang: (sx, sz) => sx * sz * (-Math.PI / 4) }),
     spheres: [[0.13, 0, 0.02, 0.16], [-0.13, 0, 0.02, 0.16]],
+    hull: [[0, 0, 0.01, 0.30, 0.15, 0.115], [0, 0, -0.045, 0.335, 0.246, 0.07]],
     gripper: [-0.02, 0, 0.178], marker: [-0.135, 0, 0.13],
     torpedo: [0.22, 0, 0.1], torpedoTubes: [[0.22, 0.054, 0.1], [0.22, -0.054, 0.1]],
   },

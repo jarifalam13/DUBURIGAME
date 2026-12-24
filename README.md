@@ -11,7 +11,7 @@ for the drawing.
 
 ## Play
 
-* **Download:** get [`dist/life-as-duburi-3.html`](dist/life-as-duburi-3.html) (64 MB, one file) and
+* **Download:** get [`dist/life-as-duburi-3.html`](dist/life-as-duburi-3.html) (57 MB, one file) and
   open it in Chrome, Edge or Firefox. It needs no internet and no installation.
 * **On the web:** in the repository's **Settings > Pages**, choose *Deploy from a branch*, branch
   `main`, folder `/docs`. The game is then at `https://<user>.github.io/<repository>/`.
@@ -40,12 +40,14 @@ menu, on the results and in the opening. Leaving a match keeps the points of the
 
 * **The course** follows the RoboSub 2025 handbook: a 2.1 m deep pool, a 3 m × 1.5 m gate just below
   the surface, PVC slalom, 0.6 m torpedo board, 2.7 m octagon, pingers, coin flip and the
-  handbook's points. The depth can also be set to 4 m or 7 m.
+  handbook's points. The depth can also be set to 4 m or 7 m. The two pictures in the gate hang from
+  the top pipe: a vehicle that touches one lifts it, and it sinks back slowly behind the vehicle.
 * **The vehicles** use the real weights and thruster positions, a 6-DOF model and measured T200
   thrust curves at 120 steps a second.
-* **The opening** (30 s, 17 camera angles): the hall, a judge on his way round the pool, the team, a
-  close look at the vehicle, two crew members on their knees who put it in the water by hand, a
-  swimmer with mask and snorkel, and the judge's start signal. It is cut to its own piece of music:
+* **The opening** (50 s, 28 camera angles): the hall, a judge on his way round the pool, the team walks
+  in and talks the run over at the edge, the pilot tests the thrusters with the controller, two crew
+  members on their knees put the vehicle in the water by hand, a swimmer with mask and snorkel, and
+  the judge's start signal. It is cut to its own piece of music:
   the vehicle hits the water on the beat where the whole orchestra comes in. Any key skips it; it can
   be switched off in the lobby.
 * **The leaderboard** saves every finished run (name, vehicle, points, time, date) in your browser and
@@ -71,9 +73,9 @@ menu, on the results and in the opening. Leaving a match keeps the points of the
   a recording. To use a recording of the real vehicle, replace `assets/sounds/thruster-700.mp3`,
   `-1300`, `-2000`, `-2700` and `-3400` (the numbers are RPM). Each file is 4.5 s long: 0.25 s
   lead-in, a 4 s loop, 0.25 s tail. Then run `npm run build`.
-* **Music.** Replace `assets/sounds/music.mp3` and build. The opening lasts 30 s and the splash comes
-  at 20 s. The time of every cut is in the list `shots` at the top of `src/cutscene.js`. What is left of
-  the track after 30 s plays on into the match.
+* **Music.** Replace `assets/sounds/music.mp3` and build. The opening lasts 50 s and the splash comes
+  at 36 s. The time of every cut is in the list `shots` at the top of `src/cutscene.js`. What is left of
+  the track after 50 s plays on into the match.
 
 ## Build and test
 
@@ -103,10 +105,8 @@ The game is under the [GPL-3.0](LICENSE), like versions 1 and 2. It also contain
 * People and motion capture: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT
   ([licence text](assets/people/LICENSE-Microsoft-Rocketbox.md)). The jerseys, the judge's shirt and the
   wetsuit were added here. The faces of these people are the library's own characters.
-* Six people of the team (`assets/people/fig1` to `fig6`) are game figures supplied by the team. Their heads
-  and arms were made with Tencent Hunyuan3D-2 and stay under the Tencent Hunyuan 3D 2.0 Community License,
-  not the GPL; that licence does not cover the European Union, the United Kingdom and South Korea. Their
-  clothes are Rocketbox models, recoloured and cut to each figure's size.
+* Six people of the team (`assets/people/fig1` to `fig6`) are game figures made for this project and
+  supplied by the team. Ears, necks, hair and beards were worked over here.
 * The music was written for this game (`tools/make_music.py`). It is played with recordings from
   [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) and
   [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums), both CC0.

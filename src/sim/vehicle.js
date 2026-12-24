@@ -112,6 +112,8 @@ export class Vehicle {
   euler() { return qToEuler(this.q); }
   toWorld(b) { const r = mulMat(this.R, b); return [this.p[0] + r[0], this.p[1] + r[1], this.p[2] + r[2]]; }
   worldVel() { return mulMat(this.R, this.v); }
+  /** Change of velocity in world axes. */
+  nudge(d) { const b = mulMatT(this.R, d); for (let i = 0; i < 3; i++) this.v[i] += b[i]; }
   bodyToWorldDir(b) { return mulMat(this.R, b); }
 
   // heading of the body x axis projected on the horizontal (keeps the last one when vertical)

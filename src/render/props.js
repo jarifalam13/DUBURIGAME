@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const PI = Math.PI, up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
 const box = (w, h, d, x, y, z, r = 0.004, s = 2) => new RoundedBoxGeometry(w, h, d, s, Math.min(r, w / 2.01, h / 2.01, d / 2.01)).translate(x, y, z);
@@ -55,7 +56,7 @@ export function clipboard(dry) {
   g.save(); g.strokeStyle = '#1c3fae'; g.lineWidth = 4; g.beginPath(); for (let i = 0; i <= 90; i++) g.lineTo(420 + i * 2.6, 960 + Math.sin(i * 0.9) * 15 * Math.exp(-i / 60) + Math.sin(i * 0.33) * 8); g.stroke(); g.restore();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16;
   const steel = m({ color: 0xc9d1d6, roughness: 0.25, metalness: 0.9 });
-  board.add(mesh(box(0.232, 0.0035, 0.318, 0, 0, 0, 0.0016), m({ color: 0x6b4526, roughness: 0.62 })), mesh(new THREE.PlaneGeometry(0.212, 0.2915).rotateX(-PI / 2).translate(0, 0.0026, 0.008), m({ map: t, roughness: 0.85 })),
+  board.add(mesh(box(0.232, 0.0035, 0.318, 0, 0, 0, 0.0016), m({ color: 0x6b4526, roughness: 0.62 })), mesh(new THREE.PlaneGeometry(0.212, 0.2915).rotateX(-PI / 2).translate(0, 0.0026, 0.008), m({ map: t, roughness: 0.85, color: 0xc4c4c4 })),
     mesh(box(0.105, 0.007, 0.030, 0, 0.0055, -0.143, 0.003), steel), mesh(tube([-0.045, 0.0105, -0.131], [0.045, 0.0105, -0.131], 0.0042), steel), mesh(box(0.060, 0.004, 0.020, 0, 0.009, -0.160, 0.002), steel));
   pen.add(mesh(new THREE.CylinderGeometry(0.0043, 0.0043, 0.118, 14).translate(0, 0.075, 0), m({ color: 0x16357f, roughness: 0.3 })), mesh(new THREE.ConeGeometry(0.0043, 0.016, 14).rotateX(PI).translate(0, 0.008, 0), steel), mesh(new THREE.CylinderGeometry(0.0046, 0.0046, 0.010, 14).translate(0, 0.018, 0), steel), mesh(box(0.0022, 0.040, 0.0022, 0.0052, 0.112, 0, 0.0008), steel));
   return { board, pen, dispose() { t.dispose(); for (const o of [...board.children, ...pen.children]) { o.geometry.dispose(); o.material.dispose(); } } };
@@ -67,6 +68,30 @@ export function camera(dry) {
   add(box(0.106, 0.062, 0.028, 0, 0, 0, 0.007, 3), black); add(new THREE.CylinderGeometry(0.021, 0.023, 0.020, 28).rotateX(PI / 2).translate(-0.012, -0.003, 0.023), m({ color: 0x2b3136, roughness: 0.3, metalness: 0.6 })); add(new THREE.CylinderGeometry(0.014, 0.014, 0.002, 24).rotateX(PI / 2).translate(-0.012, -0.003, 0.0335), m({ color: 0x0a1a2c, roughness: 0.04 }));
   add(box(0.018, 0.005, 0.016, 0.030, 0.0325, 0, 0.002), m({ color: 0xc4cbd0, roughness: 0.25, metalness: 0.9 })); add(new THREE.PlaneGeometry(0.066, 0.047).rotateY(PI).translate(0.008, 0, -0.0145), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.20, 0.42, 0.55), fog: false }));
   g.dispose = () => g.children.forEach((o) => { o.geometry.dispose(); o.material.dispose(); });
+  return g;
+}
+
+/** A game controller, held level: x to the holder's left, y up out of its top, z away from him. */
+export function gamepad(dry) {
+  const g = new THREE.Group(), m = (o) => dry(new THREE.MeshStandardMaterial(o)), add = (q, mat) => { const o = new THREE.Mesh(q, mat); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+  const shell = m({ color: 0x1a1e22, roughness: 0.46 }), soft = m({ color: 0x0b0d0f, roughness: 0.72 }), key = m({ color: 0x3a4148, roughness: 0.38 });
+  // half of the outline from the middle of the far edge round the grip to the middle of the near edge, mirrored for the other half
+  const half = [[0, 0.0205], [0.030, 0.0205], [0.046, 0.0185], [0.058, 0.0075], [0.064, -0.012], [0.0655, -0.034], [0.061, -0.052], [0.0515, -0.0575], [0.0435, -0.049], [0.0365, -0.030], [0.026, -0.0205], [0, -0.0195]], all = [...half, ...half.slice(1, -1).reverse().map(([x, y]) => [-x, y])];
+  const line = new THREE.CatmullRomCurve3(all.map(([x, y]) => new THREE.Vector3(x, y, 0)), true, 'centripetal').getPoints(120).slice(0, -1).map((p) => new THREE.Vector2(p.x, p.y)), S = new THREE.Shape(line);
+  { let b = new THREE.ExtrudeGeometry(S, { depth: 0.012, bevelThickness: 0.012, bevelSize: 0.0085, bevelSegments: 8, curveSegments: 12 }).translate(0, 0, -0.006).rotateX(PI / 2); b.deleteAttribute('uv'); b.deleteAttribute('normal'); b = mergeVertices(b, 1e-5); b.computeVertexNormals(); add(b, shell); } // one smooth skin
+  const top = 0.0178;
+  for (const s of [-1, 1]) {
+    // sticks with a dished cap, in a ring
+    add(new THREE.TorusGeometry(0.0118, 0.0014, 10, 36).rotateX(PI / 2).translate(s * 0.032, top, 0.009), soft); add(new THREE.CylinderGeometry(0.0046, 0.0060, 0.010, 20).translate(s * 0.032, top + 0.003, 0.009), soft);
+    add(new THREE.LatheGeometry([[0, 0.0066], [0.0060, 0.0072], [0.0082, 0.0088], [0.0092, 0.0084], [0.0094, 0.0070], [0.0086, 0.0056], [0.0040, 0.0052]].map((q) => new THREE.Vector2(...q)), 32).translate(s * 0.032, top + 0.0022, 0.009), soft);
+    // shoulder key and trigger on the far edge
+    add(box(0.0270, 0.0088, 0.0110, 0, 0, 0, 0.0038, 3).rotateY(s * 0.22).translate(s * 0.0445, 0.0085, 0.0225), key); add(box(0.0215, 0.0130, 0.0130, 0, 0, 0, 0.0050, 3).rotateY(s * 0.22).translate(s * 0.0435, -0.0040, 0.0245), soft);
+  }
+  // four round keys at his right thumb, a cross at the left
+  [[0, 0.0088, 0x2fbf71], [0.0088, 0, 0xd8433f], [-0.0088, 0, 0x2f7fe0], [0, -0.0088, 0xe0b02f]].forEach(([x, z, color]) => add(new THREE.CylinderGeometry(0.0037, 0.0039, 0.0045, 20).translate(-0.0545 + x * 0.9, top - 0.0004, -0.0125 + z * 0.9), m({ color, roughness: 0.32 })));
+  add(box(0.0165, 0.0045, 0.0058, 0.0545, top - 0.0006, -0.0125, 0.0014), key); add(box(0.0058, 0.0045, 0.0165, 0.0545, top - 0.0006, -0.0125, 0.0014), key);
+  add(box(0.0230, 0.0022, 0.0130, 0, top + 0.0002, 0.0110, 0.0009), key); add(new THREE.PlaneGeometry(0.018, 0.0016).rotateX(-PI / 2).translate(0, top + 0.0008, -0.0025), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 1.5, 2.2), fog: false })).castShadow = false;
+  g.dispose = () => { const M = new Set(g.children.map((o) => o.material)); g.children.forEach((o) => o.geometry.dispose()); M.forEach((o) => o.dispose()); };
   return g;
 }
 

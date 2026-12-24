@@ -222,10 +222,10 @@ export function createPipeline(renderer, quality) {
       const { scene, surface, sun, look } = world, dpr = renderer.getPixelRatio(), t = targets();
       const k = small || t.over * Math.min(1, this.scale), w = even(rect.w * dpr * k), h = even(rect.h * dpr * k), auto = renderer.autoClear, sc = renderer.getScissorTest();
       camera.updateMatrixWorld();
-      aimStudio(camera, look.rim, look.fill, world.rimOffset);
+      aimStudio(camera, camera.position.y >= 0 ? look.rim * 0.4 : look.rim, look.fill, world.rimOffset); // in daylight above the water the bright hall does that
       renderer.setScissorTest(false);
       renderer.autoClear = true;
-      const up = camera.position.y >= 0, m = up ? Math.max(Q.mirror, 0.6) : Q.mirror, P = t.scene.use(w, h), fine = Math.min(1, Math.max(0.5, h / (rect.h * dpr * 1.5)));
+      const up = camera.position.y >= 0, m = up ? 0.6 : Q.mirror, P = t.scene.use(w, h), fine = Math.min(1, Math.max(0.5, h / (rect.h * dpr * 1.5)));
       world.beforeView?.(camera, P.h);
       surface.uniforms.res.value.set(P.w, P.h);
       surface.mirror(renderer, scene, camera, t.mirror.use(even(w * m), even(h * m)), t.below.use(even(w * m), even(h * m)), fine * m);

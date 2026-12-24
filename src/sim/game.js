@@ -15,6 +15,7 @@ import { BOTS, torpedoMount } from './bots.js';
 import { Vehicle, DT } from './vehicle.js';
 import { buildCourse, boardLocal, ARENA } from './course.js';
 import { collideVehicle } from './collide.js';
+import { makeFlaps, stepFlaps } from './flaps.js';
 
 export const POINTS = {
   coinFlip: 300,
@@ -63,6 +64,7 @@ export class Game {
     this.events = [];
     this.items = [];
     for (const t of this.course.octagon.trash) this.items.push(this.makeItem(t.kind, null, t.pos, [0, 0, 0], 'rest', { home: t.pos.slice(), on: 'table' }));
+    this.flaps = makeFlaps(); // the pictures in the gate
     this.players = players.map((pc, i) => this.makePlayer(pc, i));
     for (const p of this.players) this.startRun(p, true);
   }
@@ -258,6 +260,7 @@ export class Game {
       p.touched = collideVehicle(p.veh, this.course, this.arena, vehs.filter((v) => v !== p.veh));
       if (running) this.judge(p, dt);
     }
+    stepFlaps(this.flaps, dt, this.env, this.course.gate, vehs);
     this.stepItems(dt);
     // the match ends when the clock runs out, or when nobody has a run going
     // for a few seconds (time to choose a new run after a breach)

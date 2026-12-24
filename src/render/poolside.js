@@ -7,37 +7,45 @@ import { Person, reach, kneel, grasp, loopPath } from './people.js';
 import { dry } from './hall.js';
 import { Figure } from './figures.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { crate, chair, bucket, coil, towel, clipboard, camera, place } from './props.js';
+import { crate, chair, bucket, coil, towel, clipboard, camera, gamepad, place } from './props.js';
 
 const DECK = 0.3, PI = Math.PI;
-const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
+const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), X = new THREE.Vector3(), F = new THREE.Vector3(), N = new THREE.Vector3(), T = new THREE.Vector3(), M = new THREE.Matrix4();
 
 // light: people with fewer triangles, for graphics built into a processor
 export function createPoolside(scene, L, bx, kit, light = false) {
   const g = new THREE.Group(); g.name = 'people'; scene.add(g);
   const all = [], team = [], walkers = [];
   const put = (id, o) => { const p = new Person(L, id, light ? { ...o, far: true } : o); g.add(p.g); all.push(p); return p; };
-  // the team, a loose line behind the start wall
-  // four of the six figures: they come walking in, stand here while the vehicle is lowered, and stroll about during the match
+  // four of the six figures of the team: the pilot with the controller, the oldest of them, who leads, and two more.
+  // Places at the edge while the vehicle goes in; during the match each of them strolls to and fro behind the start wall.
   const figure = (id, o) => { const p = new Figure(L, id, o); g.add(p.g); all.push(p); return p; };
-  const line = [['f4', 3.35, 26.35, 'breathe', -0.45, 1, 8.7], ['f1', 2.25, 26.75, 'idleB', 0, 1, 9.3], ['f6', -1.75, 26.6, 'nod', 0, -1, 11.0], ['f2', -2.75, 26.85, 'idleA', 0.3, -1, 11.9]];
-  line.forEach(([id, x, z, clip, turned, from, there], i) => { const p = figure(id, { at: [bx + x, DECK, z], yaw: PI - x * 0.09 + turned, clip, offset: i * 1.7 }); p.lookK = 0.7; p.base = clip; p.gait = ['walkA', 'walkB', 'walkA', 'stroll'][i]; p.home = { x: bx + x, z, yaw: p.g.rotation.y, from, there }; team.push(p); });
-  // during the match each of them strolls to and fro on his own stretch behind the start wall
-  const stroll = () => team.forEach((p, i) => { const [a, b, t, z, r] = [[1.3, 4.3, 0.1, 26.58, 0.2], [5.9, 10.2, 0.6, 26.85, 0.3], [-4.7, -1.4, 0.55, 26.72, 0.24], [-10.8, -6.3, 0.05, 26.62, 0.2]][i]; p.route = loopPath([bx + a, z], [bx + b, z], DECK, { r, t, k: p.pace }); // clear of the stand, the chairs and the cases
-    p.lookK = 0.45; p.play(p.gait, 0.5, i); });
+  const line = [['f4', 1.38, 26.30, 'breathe', 0, 1, 0, 'walkA'], ['f2', 2.18, 26.52, 'idleB', 0.05, 1, 0, 'walkB'], ['f3', -1.75, 26.60, 'nod', 0, -1, 28.15, 'walkA'], ['f1', -2.75, 26.85, 'idleA', 0.3, -1, 28.5, 'stroll']];
+  line.forEach(([id, x, z, clip, turned, from, there, gait], i) => { const p = figure(id, { at: [bx + x, DECK, z], yaw: PI - x * 0.09 + turned, clip, offset: i * 1.7 }); p.lookK = 0.7; p.base = clip; p.gait = gait; p.home = { x: bx + x, z, yaw: p.g.rotation.y, from, there }; team.push(p); });
+  const [pilot, lead] = team, stick = gamepad(dry); g.add(stick); stick.hold = false;
+  const stroll = () => { stick.hold = false; pilot.act(null, 0); team.forEach((p, i) => { const [a, b, t, z, r] = [[1.3, 4.3, 0.1, 26.58, 0.2], [-4.7, -1.4, 0.55, 26.72, 0.24], [5.9, 10.2, 0.6, 26.85, 0.3], [-10.8, -6.3, 0.05, 26.62, 0.2]][i]; p.route = loopPath([bx + a, z], [bx + b, z], DECK, { r, t, k: p.pace }); // clear of the stand, the chairs and the cases
+    p.g.visible = !S.below; p.eyes = null; p.talk = 0; p.lookK = 0.45; p.play(p.gait, 0.5, i); }); };
+  // the controller lies between the pilot's hands: thumbs on the sticks, forefingers on the far edge
+  function controller() {
+    stick.visible = stick.hold && pilot.g.visible && !S.below; if (!stick.visible) return;
+    const at = (n, v) => pilot.where(n, v); at('LeftHand', tmp).sub(at('RightHand', tmp2)); X.copy(tmp).normalize(); at('LeftHand', tmp).add(tmp2).multiplyScalar(0.5); at('LeftHandMiddle1', F).add(at('RightHandMiddle1', tmp2)).multiplyScalar(0.5).sub(tmp); F.addScaledVector(X, -F.dot(X)).normalize(); N.crossVectors(F, X);
+    stick.position.copy(tmp).addScaledVector(F, 0.026).addScaledVector(N, -0.011); stick.quaternion.setFromRotationMatrix(M.makeBasis(X, N, F));
+  }
   // launch crew: two more of them on their knees at the edge, the vehicle in their hands
-  const crew = [figure('f5', { at: [bx - 0.52, DECK, 25.3], yaw: PI - 0.42, clip: 'breathe', offset: 1 }), figure('f3', { at: [bx + 0.52, DECK, 25.3], yaw: PI + 0.42, clip: 'breathe', offset: 3.1 })];
-  crew.forEach((p, i) => { p.lookK = 0.7; p.floor = DECK; p.kneelAt = new THREE.Vector3(bx + (i ? 0.50 : -0.50), 0, 25.13); p.bend = 0; p.pose = () => kneel(p, p.bend, i ? { spread: 0.16, sit: 0.16 } : {}); });
+  const crew = [figure('f5', { at: [bx - 0.60, DECK, 25.3], yaw: PI - 0.40, clip: 'breathe', offset: 1 }), figure('f6', { at: [bx + 0.60, DECK, 25.3], yaw: PI + 0.40, clip: 'breathe', offset: 3.1 })];
+  crew.forEach((p, i) => { p.lookK = 0.7; p.floor = DECK; p.kneelAt = new THREE.Vector3(bx + (i ? 0.62 : -0.62), 0, 25.13); p.bend = 0; p.pose = () => kneel(p, p.bend, i ? { spread: 0.16, sit: 0.16 } : {}); });
   // the judge behind them: clipboard on the left hand, pen in the right. signal 1 = right arm straight up
-  const judge = put('p8', { at: [bx + 0.03, DECK, 26.08], yaw: PI, clip: 'check', offset: 3.4 }), pad = clipboard(dry), X = new THREE.Vector3(), F = new THREE.Vector3(), N = new THREE.Vector3(), T = new THREE.Vector3(), M = new THREE.Matrix4(), P = (n, v) => v.setFromMatrixPosition(judge.B[`Bip01_${n}`].matrixWorld);
-  judge.lookK = 0.3; judge.up = 0.2; judge.signal = 0; judge.home = judge.g.position.clone(); g.add(pad.board, pad.pen);
+  const judge = put('p8', { at: [bx + 0.03, DECK, 26.08], yaw: PI, clip: 'check', offset: 3.4 }), pad = clipboard(dry), P = (n, v) => v.setFromMatrixPosition(judge.B[`Bip01_${n}`].matrixWorld);
+  judge.lookK = 0.3; judge.up = 0.2; judge.signal = 0; judge.home = judge.g.position.clone(); const sheet = new THREE.Group(); sheet.add(pad.board, pad.pen); g.add(sheet);
   function judgeHands() {
     const B = judge.B, a = 0.62, k = judge.signal; X.set(1, 0, 0).applyQuaternion(judge.g.quaternion); F.set(0, 0, 1).applyQuaternion(judge.g.quaternion); // his left, his front
     if (k > 0) { P('R_UpperArm', tmp).addScaledVector(X, -0.10).addScaledVector(F, 0.10); tmp.y += 0.56; reach(B, 'R', tmp, k); tmp.y += 0.3; grasp(B, 'R', tmp, 0, k); }
     // the sheet leans towards his face
     N.set(0, Math.cos(a), 0).addScaledVector(F, -Math.sin(a)); T.set(0, Math.sin(a), 0).addScaledVector(F, Math.cos(a));
-    P('L_Hand', tmp).lerp(P('L_Finger2', tmp2), 0.7).addScaledVector(X, -0.035).addScaledVector(T, 0.045).addScaledVector(N, 0.026);
+    P('L_Hand', tmp).lerp(P('L_Finger2', tmp2), 0.7).addScaledVector(X, -0.035).addScaledVector(T, 0.045).addScaledVector(N, 0.032);
     pad.board.position.copy(tmp); pad.board.quaternion.setFromRotationMatrix(M.makeBasis(X.negate(), N, T.clone().negate()));
+    // the writing hand stays on the paper's side of the board
+    if (k < 0.02) { tmp.copy(pad.board.position); N.set(0, Math.cos(a), 0).addScaledVector(F, -Math.sin(a)); let low = 9; for (const n of ['R_Finger12', 'R_Finger22', 'R_Finger32', 'R_Finger02', 'R_Finger1']) if (B[`Bip01_${n}`]) { P(n, tmp2).sub(tmp); if (tmp2.length() < 0.24) low = Math.min(low, tmp2.dot(N)); } if (low < 0.020 && low > -0.16) reach(B, 'R', P('R_Hand', tmp2).addScaledVector(N, 0.020 - low), 1); }
     // pen: tip below the forefinger, its end in the fold of the thumb
     P('R_Finger12', tmp).lerp(P('R_Finger1', tmp2), -0.35); P('R_Finger0', tmp2).lerp(P('R_Finger1', T), 0.6); tmp2.y += 0.012; T.copy(tmp2).sub(tmp).normalize();
     pad.pen.position.copy(tmp); pad.pen.quaternion.setFromUnitVectors(tmp2.set(0, 1, 0), T);
@@ -54,7 +62,7 @@ export function createPoolside(scene, L, bx, kit, light = false) {
     const p = put(id, { at: [a[0], DECK, a[1]], clip, far: true }); p.route = loopPath(a, b, DECK, { t, k }); walkers.push(p);
   }
   // two standing by the windows, one on the phone
-  { const a = put('p3', { at: [15.2, DECK, 27.6], yaw: PI + 0.5, clip: 'phone', far: true }), b = put('p4', { at: [-11.2, DECK, 27.4], yaw: PI - 0.5, clip: 'idleA', offset: 5, far: true }); a.lookK = 0; b.lookK = 0.7; }
+  { const a = put('p3', { at: [15.2, DECK, 27.6], yaw: PI + 0.5, clip: 'phone', far: true }), b = put('p4', { at: [11.6, DECK, 28.7], yaw: PI + 0.35, clip: 'idleA', offset: 5, far: true }); a.lookK = 0; b.lookK = 0.7; }
   // spectators
   const ids = ['p5', 'p1', 'p2', 'p4', 'p7', 'p3', 'p6', 'p1', 'p4', 'p5', 'p2', 'p7'];
   ids.forEach((id, i) => { const r = i % 4, z = 19.5 - i * 1.8 + (i % 3) * 0.3, f = id === 'p7'; const p = put(id, { at: [-15.22 - r * 0.92, DECK + 0.42 * (r + 1) - 0.03, z], yaw: PI / 2, clip: f ? 'sitF' : i % 2 ? 'sit' : 'sitLook', offset: i * 2.3, far: true }); p.lookK = 0.5; });
@@ -91,8 +99,8 @@ export function createPoolside(scene, L, bx, kit, light = false) {
   }
   return {
     // a good run: the team claps, the judge writes it down
-    cheer() { judge.play('note', 0.6, 3.4); setTimeout(() => judge.play('check', 0.7, 3.4), 4300); team.forEach((p, i) => { if (p === pics) return; p.play(p.female ? 'clapF' : 'clap', 0.4, i * 0.7); p.smile = 1; setTimeout(() => { p.play(p.route ? p.gait : p.base, 0.8, i); p.smile = 0; }, 4200 + i * 180); }); },
-    group: g, all, team, crew, stroll, walkers, swim, judge, state: S,
+    cheer() { judge.play('note', 0.6, 3.4); setTimeout(() => judge.play('check', 0.7, 3.4), 4300); team.forEach((p, i) => { if (p === pics) return; const go = p.route; p.route = null; p.play(p.base, 0.4, i * 0.7).act('Clap', 0.4, i * 0.13); p.smile = 1; setTimeout(() => { p.act(null, 0.5); p.route = go; if (go) p.play(p.gait, 0.8, i); p.smile = 0; }, 4200 + i * 180); }); },
+    group: g, all, team, pilot, lead, stick, pad: sheet, crew, stroll, walkers, swim, judge, state: S,
     // Seen from under water only the swimmer is there; the others are in the live picture on the surface.
     below(on) { if (S.below === on) return; S.below = on; for (const o of g.children) if (o !== swim.g && o !== swim.mask) o.visible = !on; },
     // calm: nobody can see the deck in this frame, so only the swimmer moves; the others catch up later
@@ -101,9 +109,9 @@ export function createPoolside(scene, L, bx, kit, light = false) {
       const own = dt; dt += S.owed || 0; S.owed = 0;
       S.t += own; if (S.rest !== null) S.bend += (S.rest - S.bend) * Math.min(1, dt * 1.5);
       const t = S.t;
-      crew.forEach((c, i) => (c.bend = S.bend * (i ? 0.95 : 1) + 0.02 * Math.sin(t * 1.3 + i * 2)));
+      crew.forEach((c, i) => { c.bend = S.bend * (i ? 0.95 : 1) + 0.02 * Math.sin(t * 1.3 + i * 2); c.g.rotation.y = PI + (i ? 1 : -1) * (0.86 - 0.46 * THREE.MathUtils.smoothstep(c.bend, 0.15, 0.85)); }); // turned to the vehicle, and straight ahead when they lean out, so their heads stay apart
             for (const p of all) { p.look = p.eyes || S.focus; p.update(p === swim ? own : dt); }
-      judgeHands(); photo();
+      judgeHands(); photo(); controller();
       treadWater();
       // hands on the frame; after the release they draw back and rest on the knees
       crew.forEach((c, i) => {
@@ -116,9 +124,9 @@ export function createPoolside(scene, L, bx, kit, light = false) {
           }
 if (S.hold < 1) { const r = c.kneelAt, g = tmp.set(r.x + (h === 'L' ? -1 : 1) * 0.21, DECK + 0.055, 25.03); reach(c.B, h, g, 1 - S.hold); grasp(c.B, h, g.add(tmp2.set(0, -0.03, -0.2)), 0.15, 1 - S.hold); }
         });
-        c.follow?.(0);
+        c.grip = 0.62 * S.hold; c.follow(0);
       });
     },
-    dispose() { scene.remove(g); for (const p of all) p.dispose(); g.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh) o.geometry.dispose(); }); pad.dispose(); cam.dispose(); swim.mask.traverse((o) => o.material?.dispose()); },
+    dispose() { scene.remove(g); for (const p of all) p.dispose(); g.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh) o.geometry.dispose(); }); pad.dispose(); stick.dispose(); cam.dispose(); swim.mask.traverse((o) => o.material?.dispose()); },
   };
 }

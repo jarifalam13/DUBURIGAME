@@ -82,10 +82,30 @@ TM = {k: (pitch_of(load(v[-1])), Hits(*[f[len(V):] for f in v])) for k, v in tim
 def kettle(p, vel=1., length=None): q, h = min(TM.values(), key=lambda a: abs(a[0] - p)); return h.hit(vel, p - q, length)
 
 # ------------------------------------------------------------------ mixing desk
-BUS = {k: np.zeros((n, 2)) for k in ('short', 'long', 'brass', 'low', 'kit', 'cym', 'harp', 'synth', 'sub', 'fx')}
+KEYS = ('short', 'long', 'brass', 'low', 'kit', 'cym', 'harp', 'synth', 'sub', 'fx')
+# The opening lasts 50 seconds, the score 30. Its parts in the order they are played, in beats of
+# the score; a part may leave out some of the desks, so that no repeat sounds like the first time.
+#        from, to, plays at, without
+PLAN = [(0, 16, 0, ()),
+        (16, 24, 16, ()),                                      # the team walks in
+        (24, 32, 24, ('brass', 'kit', 'fx', 'cym')),           # the talk: strings and harp
+        (16, 24, 32, ('brass', 'low', 'kit', 'cym', 'short')),  # held notes only
+        (24, 32, 40, ('fx',)),                                 # the thrusters: the ticking part
+        (16, 24, 48, ('low',)),                                # to their places
+        (24, 32, 56, ()),                                      # a look at the vehicle
+        (32, 40, 64, ()),                                      # lowered by hand, a breath
+        (40, 48, 72, ()),                                      # the splash
+        (40, 48, 80, ()),                                      # it floats, they clap
+        (48, 60, 88, ())]                                      # under water
+LONG = 54.5; N = int(LONG * SR); BIG = {k: np.zeros((N, 2)) for k in KEYS}
 def put(bus, x, beat, gain=1., pan=0., human=.004):
-    i = max(0, int((beat * BEAT + rng.normal(0, human)) * SR)); m = min(len(x), n - i)
-    if m > 0: BUS[bus][i:i + m] += x[:m] * gain * np.array([np.cos((pan + 1) * np.pi / 4), np.sin((pan + 1) * np.pi / 4)]) * 1.414
+    y = None
+    for a, b, to, off in PLAN:
+        if not a - 1e-6 <= beat < b - 1e-6 and not (b == 60 and beat >= 60) or bus in off: continue
+        if to == 80 and beat == 40 and bus in ('cym', 'low'): continue  # one splash, not two
+        y = x * gain * np.array([np.cos((pan + 1) * np.pi / 4), np.sin((pan + 1) * np.pi / 4)]) * 1.414 if y is None else y
+        i = max(0, int(((beat - a + to) * BEAT + rng.normal(0, human)) * SR)); m = min(len(y), N - i)
+        if m > 0: BIG[bus][i:i + m] += y[:m]
 def swell(beat0, beat1, a, b, power=1.5):  # a gain curve over a stretch of the piece
     return lambda b_: a + (b - a) * np.clip((b_ - beat0) / (beat1 - beat0), 0, 1) ** power
 
@@ -227,7 +247,10 @@ for a, b, r, notes in CH:
     for ch in (0, 1): pad[i:i + m, ch] += sum(saw(440 * 2 ** ((p - 69) / 12), m, (-14, -6, 0, 7, 13)) for p in (r + 12, *notes, notes[0] + 12)) * e * g * .11
 pad = lp_sweep(pad, cut); duck = np.ones(n)
 for b in [x for x in KICK if x % 4 in (0, 1.5, 2.5)] + [LAST]: i = int(b * BEAT * SR); m = min(n - i, int(.30 * SR)); duck[i:i + m] = np.minimum(duck[i:i + m], .35 + .65 * np.linspace(0, 1, m) ** .8)
-BUS['synth'] += pad * duck[:, None]
+pad *= duck[:, None]
+for a, b, to, off in PLAN:  # the held chords are one long picture: cut at the parts, joined softly
+    if 'synth' in off: continue
+    f = int(.02 * SR); i = int(a * BEAT * SR); o = int(to * BEAT * SR); m = min((n if b == 60 else int(b * BEAT * SR)) - i, N - o); g = np.ones(m); g[:f] = np.linspace(0, 1, f); g[-f:] = np.linspace(1, 0, f); BIG['synth'][o:o + m] += pad[i:i + m] * g[:, None]
 for k in range((LAST - DROP) * 2):  # the bass: eighths from the splash on
     b = DROP + k / 2
     if DIVE <= b < DIVE + 4 and k % 2: continue
@@ -243,29 +266,29 @@ def ir(seed, dur, rt, lo=160):
     for a, b, r in ((lo, 500, rt * 1.1), (500, 2000, rt), (2000, 6000, rt * .72), (6000, 13000, rt * .42)): h += sosfiltfilt(butter(2, [a, b], 'band', fs=SR, output='sos'), g.normal(0, 1, (m, 2)), axis=0) * np.exp(-6.9 * t / r)[:, None]
     h *= (1 - np.exp(-t / .012))[:, None]; p = int(.018 * SR); h = np.vstack([np.zeros((p, 2)), h]); return h / np.sqrt((h ** 2).sum(0))
 HALL = ir(11, 3.0, 2.4)
-def wet(x): return np.stack([fftconvolve(x[:, c], HALL[:, c])[:n] for c in (0, 1)], 1)
+def wet(x): return np.stack([fftconvolve(x[:, c], HALL[:, c])[:N] for c in (0, 1)], 1)
 def comp(x, th, ratio, att=.004, rel=.12):
     e = np.abs(x).max(1); k = 32; e = e[:len(e) // k * k].reshape(-1, k).max(1); y = np.zeros_like(e); s = 0.; a, r = np.exp(-k / SR / att), np.exp(-k / SR / rel)
     for i, v in enumerate(e): s = v + (s - v) * (a if v > s else r); y[i] = s
     g = np.where(y > th, (np.maximum(y, 1e-9) / th) ** (1 / ratio - 1), 1); return x * np.interp(np.arange(len(x)), np.arange(len(g)) * k, g)[:, None]
 #        level, low cut, reverb
 DESK = {'short': (.80, 95, .30), 'long': (1.35, 60, .42), 'brass': (1.32, 75, .34), 'low': (1.3, 32, .24), 'kit': (1.7, 40, .11), 'cym': (.95, 250, .26), 'harp': (1.05, 60, .50), 'synth': (.95, 110, .22), 'sub': (.62, 24, .0), 'fx': (.8, 200, .30)}
-dry = np.zeros((n, 2)); send = np.zeros((n, 2)); level = {}
+dry = np.zeros((N, 2)); send = np.zeros((N, 2)); T = np.arange(N) / SR; GAP, DROP, DIVE, LAST = 71, 72, 88, 100; level = {}
 for k, (g, lo, rv) in DESK.items():
-    x = filt(BUS[k], lo, 'high', 2) * g
+    x = filt(BIG[k], lo, 'high', 2) * g
     if k == 'kit': x = comp(x, .5, 3.2, .006, .09)
     if k == 'low': x = comp(x, .8, 3, .010, .14)
     if k == 'short': x = x + filt(x, 2600, 'high', 1) * .8   # more bow, less body
     if k == 'long': x = x + filt(x, [1800, 6000], 'band', 1) * .5
     if k == 'brass': x = x + filt(x, [900, 3800], 'band', 1) * .25
     level[k] = x; dry += x; send += x * rv
-hush = np.ones(n); a, b = int(GAP * BEAT * SR), int(DROP * BEAT * SR); hush[a:b] = np.maximum(.10, np.exp(-np.arange(b - a) / (.055 * SR)))   # the breath before the splash: the hall goes quiet too
-keep = np.zeros((n, 2)); keep[a:b] = level['cym'][a:b]
+hush = np.ones(N); a, b = int(GAP * BEAT * SR), int(DROP * BEAT * SR); hush[a:b] = np.maximum(.10, np.exp(-np.arange(b - a) / (.055 * SR)))   # the breath before the splash: the hall goes quiet too
+keep = np.zeros((N, 2)); keep[a:b] = level['cym'][a:b]
 mix = dry + wet(send) * .9; mix = mix * hush[:, None] + keep * (1 - hush)[:, None]
-# under water from 0:24: only the low end gets through, then the surface opens again
-cut = np.full(n, 20000.); t0, t1, t2, t3 = DIVE * BEAT, DIVE * BEAT + .12, DIVE * BEAT + 1.2, LAST * BEAT - .5; k = (T >= t0) & (T < t1); cut[k] = 20000 * (430 / 20000) ** ((T[k] - t0) / (t1 - t0)); cut[(T >= t1) & (T < t2)] = 430; k = (T >= t2) & (T < t3); cut[k] = 430 * (20000 / 430) ** (((T[k] - t2) / (t3 - t2)) ** 1.25)
+# under water from 0:44: only the low end gets through, then the surface opens again
+cut = np.full(N, 20000.); t0, t1, t2, t3 = DIVE * BEAT, DIVE * BEAT + .12, DIVE * BEAT + 1.2, LAST * BEAT - .5; k = (T >= t0) & (T < t1); cut[k] = 20000 * (430 / 20000) ** ((T[k] - t0) / (t1 - t0)); cut[(T >= t1) & (T < t2)] = 430; k = (T >= t2) & (T < t3); cut[k] = 430 * (20000 / 430) ** (((T[k] - t2) / (t3 - t2)) ** 1.25)
 i0, i1 = int((t0 - .3) * SR), int((t3 + .3) * SR); seg = lp_sweep(mix[i0:i1], cut[i0:i1]); w = np.interp(T[i0:i1], [t0 - .2, t0 - .05, t3, t3 + .2], [0, 1, 1, 0])[:, None]; mix[i0:i1] = mix[i0:i1] * (1 - w) + seg * w
-mix *= np.interp(T, [0, .02, 11.8, 12.1, 15.9, 16.1, 19.5, 19.9, t0, t1, t2, t3, 32.0, LEN - .02], [0, 1, .92, 1.0, 1.0, .84, .82, 1.12, 1.1, 1.25, 1.25, 1.08, 1.05, 0])[:, None]   # held back before the splash, so that it hits
+mix *= np.interp(T, [0, .02, 11.8, 12.2, 19.8, 20.1, 31.9, 32.1, 35.5, 35.9, t0, t1, t2, t3, 52.0, LONG - .02], [0, 1, .95, .80, .80, .98, .95, .84, .82, 1.12, 1.08, 1.25, 1.25, 1.08, 1.05, 0])[:, None]   # held back before the splash, so that it hits
 mix = filt(mix, 26, 'high', 2); mix = mix + filt(mix, 6500, 'high', 1) * 1.1 - filt(mix, [190, 420], 'band', 1) * .22   # air on top, less mud in the middle
 mix = comp(mix / np.percentile(np.abs(mix), 99.7) * .62, .42, 2.0, .012, .18); mix = np.tanh(mix * 1.25) / np.tanh(1.25); mix = mix / np.abs(mix).max() * .93
 if len(sys.argv) > 2: sf.write(sys.argv[2], mix, SR); np.savez(sys.argv[2] + '.npz', **{k: v.astype(np.float32) for k, v in level.items()})

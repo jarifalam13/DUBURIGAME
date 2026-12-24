@@ -71,6 +71,8 @@ float caustic(vec3 w, vec2 gx, vec2 gy, float blur) {
   THREE.ShaderChunk.lights_fragment_begin = `float sunShade = 1.;
 ${L.slice(0, a)}#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )
   for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) {
+    vec3 toLamp = spotLights[ i ].position - geometryPosition; // out of reach or behind this face: nothing to work out
+    if ( dot( toLamp, toLamp ) > spotLights[ i ].distance * spotLights[ i ].distance || dot( toLamp, geometryNormal ) <= 0. ) continue;
     getSpotLightInfo( spotLights[ i ], geometryPosition, directLight );
     if ( directLight.visible ) RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
   }
@@ -135,6 +137,7 @@ ${glsl?.pars || ''}`)
   RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
   directLight.direction = normalize((viewMatrix * vec4(uFillDir, 0.)).xyz); directLight.color = uFillCol;
   RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);` : ''}
+  if (vWP.y > 0.) { reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(.45)); reflectedLight.indirectSpecular = min(reflectedLight.indirectSpecular, vec3(.45)); } // in the air metal may glint, not glare
   ${glsl?.post || ''}
 }`);
     if (glsl?.color) f = f.replace('#include <color_fragment>', `#include <color_fragment>\n${glsl.color}`);

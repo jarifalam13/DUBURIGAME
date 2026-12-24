@@ -10,6 +10,7 @@ import { BOTS, BOT_ORDER } from '../src/sim/bots.js';
 import { SCENARIO_ORDER, SCENARIOS } from '../src/sim/scenarios.js';
 import { botStats } from '../src/sim/stats.js';
 import { boardLocal } from '../src/sim/course.js';
+import { stepFlaps, meets } from '../src/sim/flaps.js';
 
 const run = (g, sec, fn) => { const n = Math.round(sec / DT); for (let i = 0; i < n && !g.over; i++) { fn?.(); g.step(DT); } };
 const solo = (opts = {}) => new Game({ players: [{ bot: 'duburi' }], seed: 3, coinFlip: false, ...opts });
@@ -203,4 +204,35 @@ test('Dubomini 2.0 finishes a full run', () => {
   while (!g.over && g.time < 800) { ap.update(DT); g.step(DT); }
   const r = g.players[0].run;
   assert.ok(r.gatePassed && r.scores.slalom > 0 && r.scores.octagon > 0, JSON.stringify(r.scores));
+});
+
+// ---- the pictures in the gate
+function drive(bot, { lat, speed, depth = 0.86, back = false, seconds = 14 }) {
+  const g = new Game({ scenario: 'day', runMinutes: 10, coinFlip: false, seed: 5, players: [{ name: 'A', bot }] }), v = g.players[0].veh, G = g.course.gate, f = g.flaps[lat < 0 ? 0 : 1];
+  const start = back ? 1.6 : -1.6, way = back ? -1 : 1, at = (s) => [G.pos[0] + G.dir[0] * s + G.right[0] * lat, G.pos[1] + G.dir[1] * s + G.right[1] * lat, depth]; v.reset(at(start), G.heading + (back ? Math.PI : 0)); v.depthTarget = depth;
+  const log = []; let deepest = 0, s = start, cut = 0;
+  for (let i = 0; i < seconds * 120; i++) {
+    if (!cut && Math.abs(s) < 1.7) { v.p = at(s); s += way * speed * DT; v.v = [speed, 0, 0]; v.w = [0, 0, 0]; } else if (!cut) { cut = g.time; v.reset(at(way * 6), G.heading); } else v.p = at(way * 6);
+    stepFlaps(g.flaps, DT, g.env, G, [v]); g.env.step(DT); g.time += DT;
+    if (!cut && meets(G, f, f.a, v, -0.012)) deepest++; log.push([i * DT, s, f.a, f.w]);
+  }
+  return { log, deepest, cut, f, G };
+}
+test('gate pictures: hang still in the water until something touches them', () => {
+  const g = new Game({ scenario: 'day', runMinutes: 10, coinFlip: false, seed: 5, players: [{ name: 'A', bot: 'duburi' }] }); let most = 0;
+  for (let i = 0; i < 120 * 20; i++) { g.step(DT); for (const f of g.flaps) most = Math.max(most, Math.abs(f.a)); }
+  assert.ok(most < 0.25, `sways by ${most.toFixed(3)} rad at most`);
+});
+for (const bot of ['duburi', 'dubomini']) for (const speed of [0.3, 0.8, 1.4]) for (const back of [false, true]) test(`gate pictures: ${bot} at ${speed} m/s ${back ? 'coming home' : 'going out'} lifts the board, never goes through it, and it sinks back slowly`, () => {
+  const { log, deepest, cut, f } = drive(bot, { lat: 0.8, speed, back, depth: bot === 'duburi' ? 0.86 : 0.76 }), way = back ? -1 : 1;
+  const top = Math.max(...log.map((l) => l[2] * way)); assert.ok(top > 0.75, `lifted by ${top.toFixed(2)} rad`);
+  assert.ok(Math.min(...log.map((l) => l[2] * way)) > -0.6, 'never pushed the wrong way');
+  assert.ok(deepest <= 2, `board inside the hull in ${deepest} steps`);
+  const jump = Math.max(...log.map((l, i) => (i ? Math.abs(l[2] - log[i - 1][2]) : 0))); assert.ok(jump <= 9 / 120 + 1e-6, 'moves without jumps');
+  // free again: from half way up it takes its time, and in the end it hangs straight
+  const k = log.findLastIndex((l) => l[2] * way > 0.7), low = log.findIndex((l, i) => i > k && l[2] * way < 0.1); assert.ok(low > 0 && log[low][0] - log[k][0] > 0.8, `down in ${(log[low][0] - log[k][0]).toFixed(2)} s`);
+  assert.ok(Math.abs(f.a) < 0.25, `rests at ${f.a.toFixed(2)} rad`);
+});
+test('gate pictures: a vehicle that passes below leaves them alone', () => {
+  const { log } = drive('duburi', { lat: 0.8, speed: 0.8, depth: 1.25 }); assert.ok(Math.max(...log.map((l) => Math.abs(l[2]))) < 0.3);
 });
